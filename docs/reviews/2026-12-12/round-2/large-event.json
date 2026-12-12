@@ -1,0 +1,24 @@
+{
+  "before": {
+    "times": [
+      1405,
+      1301,
+      1329
+    ],
+    "medianMs": 1329,
+    "selects": 104,
+    "cards": 1,
+    "representativeId": "c4ca4238-a0b9-2382-0dcc-509a6f75849b"
+  },
+  "after": {
+    "times": [
+      529,
+      564,
+      529
+    ],
+    "medianMs": 529,
+    "selects": 104,
+    "cards": 1,
+    "representativeId": "c4ca4238-a0b9-2382-0dcc-509a6f75849b"
+  }
+}

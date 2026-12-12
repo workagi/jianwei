@@ -3,10 +3,11 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 import { and, eq, inArray } from "drizzle-orm";
+import postgres from "postgres";
 import { db } from "@/db";
 import { items, monitors, itemMatches, eventItems, contentEvents, itemRevisions, bookmarks } from "@/db/schema";
 import { createDrizzleIngestRepository, toItemRows } from "@/ingestion/ingest-items";
-import { EVENT_PROJECTION_BATCH_SIZE, refreshEventProjection } from "@/lib/event-projection";
+import { EVENT_PROJECTION_BATCH_SIZE, refreshEventProjection, refreshEventProjectionBatch } from "@/lib/event-projection";
 import { countItems, getContentPipelineStats, getItems } from "@/db/queries";
 import { mapRow, loadBookmarkedFeed, loadReaderFeed } from "@/lib/reader-data";
 import { loadEventDetail, updateEventReaderState } from "@/lib/event-reader";
@@ -41,6 +42,31 @@ async function article(taskId: string, overrides: Partial<NormalizedItem> = {}, 
 }
 
 suite("complete event reading loop on PostgreSQL", () => {
+  it.each([
+    ["Orion releases Atlas‑3.2 with longer context", "Orion 正式推出 Atlas 3.2，支持更长上下文", "Orion 正式推出 Atlas 3.3，支持更长上下文"],
+    ["Introducing Atlas‑3.2", "Atlas 3.2 简介", "Atlas 3.3 简介"],
+  ])("keeps a read bilingual report quiet but shows the next version of %s", async (original, translated, nextTitle) => {
+    const monitor = await task();
+    const publish = async (title: string) => {
+      const { saved } = await article(monitor.id, { title, authorName: "Orion" });
+      await refreshEventProjection();
+      const [member] = await db.select().from(eventItems).where(eq(eventItems.itemId, saved.id));
+      events.push(member.eventId);
+      return member.eventId;
+    };
+    const changes = () => loadReaderFeed({ mode: "changes", monitorId: monitor.id });
+    const id = await publish(original);
+    expect((await changes()).items).toMatchObject([{ eventId: id, eventRevision: 1 }]);
+    await updateEventReaderState(id, { readRevision: 1, followed: true });
+    expect(await publish(translated)).toBe(id);
+    expect(await publish(translated)).toBe(id);
+    expect(await loadEventDetail(id)).toMatchObject({ revision: 1, readRevision: 1, followed: true });
+    expect((await changes()).items).toEqual([]);
+    const next = await publish(nextTitle);
+    expect(next).not.toBe(id);
+    expect((await changes()).items).toMatchObject([{ eventId: next, eventRevision: 1 }]);
+  });
+
   it("combines monitor scopes without borrowing another platform's score or matching observation", async () => {
     const web = await task(), wechat = await task("wechat"), outside = await task();
     const personal = await article(web.id, {}, 45);
@@ -131,6 +157,49 @@ suite("complete event reading loop on PostgreSQL", () => {
     expect(all).toHaveLength(pending.length);
     expect((await loadEventDetail(all[0].eventId))?.revision).toBe(1);
     expect(await refreshEventProjection()).toBe(0);
+  });
+
+  it("counts already assigned revisions as work even when a full batch creates no new memberships", async () => {
+    const monitor = await task();
+    const [event] = await db.insert(contentEvents).values({ title: "修订", ruleVersion: "test" }).returning();
+    events.push(event.id);
+    const revisions = Array.from({ length: EVENT_PROJECTION_BATCH_SIZE + 1 }, () => {
+      const id = randomUUID();
+      return { id, platform: "web_search" as const, upstreamId: id, canonicalUrl: `https://example.test/${id}`,
+        title: "修订稿", bodyText: "补充一处说明。", contentHash: id, contentRevision: 2, publishedAt: new Date() };
+    });
+    documents.push(...revisions.map(row => row.id));
+    await db.insert(items).values(revisions);
+    await db.insert(itemMatches).values(revisions.map(row => ({ itemId: row.id, monitorId: monitor.id, retentionStatus: "kept" })));
+    await db.insert(eventItems).values(revisions.map(row => ({ itemId: row.id, eventId: event.id, sourceRevision: 1, manual: true })));
+
+    expect(await refreshEventProjectionBatch()).toEqual({ processed: EVENT_PROJECTION_BATCH_SIZE, assigned: 0, busy: false });
+    expect(await refreshEventProjectionBatch()).toEqual({ processed: 1, assigned: 0, busy: false });
+    expect(await refreshEventProjectionBatch()).toEqual({ processed: 0, assigned: 0, busy: false });
+    const members = await db.select().from(eventItems).where(eq(eventItems.eventId, event.id));
+    expect(members).toHaveLength(revisions.length);
+    expect(members.every(row => row.manual && row.sourceRevision === 2)).toBe(true);
+  });
+
+  it("distinguishes a busy projector from an empty queue and resumes after the lock releases", async () => {
+    const monitor = await task();
+    const { saved } = await article(monitor.id);
+    // An independent session keeps this test valid with a single-connection application pool.
+    const holder = postgres(process.env.DATABASE_URL!, { max: 1 });
+    try {
+      await holder.begin(async tx => {
+        await tx`select pg_advisory_xact_lock(hashtext('jianwei:event-projection'))`;
+        expect(await refreshEventProjectionBatch()).toEqual({ processed: 0, assigned: 0, busy: true });
+        expect(await refreshEventProjection()).toBe(0);
+      });
+    } finally {
+      await holder.end();
+    }
+    const result = await refreshEventProjectionBatch();
+    const [membership] = await db.select().from(eventItems).where(eq(eventItems.itemId, saved.id));
+    events.push(membership.eventId);
+    expect(result).toEqual({ processed: 1, assigned: 1, busy: false });
+    expect(await refreshEventProjectionBatch()).toEqual({ processed: 0, assigned: 0, busy: false });
   });
 
   it("exposes evidence in ordinary feeds and lets a reader page back through all six revisions", async () => {

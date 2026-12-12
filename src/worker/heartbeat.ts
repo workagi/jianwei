@@ -1,58 +1,50 @@
 import { writeFile } from "node:fs/promises";
 import { db } from "@/db";
 import { runtimeHealth } from "@/db/schema";
+import { deriveWorkerRuntimeStatus } from "@/lib/system-health";
+import type { PipelineStage } from "@/lib/pipeline-status";
+import { getLeaseWorkerId, getWorkerHealthService } from "./lease-manager";
 
-const WORKER_HEARTBEAT_FILE = "/tmp/jianwei-worker-heartbeat";
+const WORKER_HEARTBEAT_FILE = process.env.WORKER_HEARTBEAT_FILE ?? "/tmp/jianwei-worker-heartbeat";
+const WORKER_DEGRADED_AFTER_POLL_FAILURES = Math.max(
+  1,
+  Number(process.env.WORKER_DEGRADED_AFTER_POLL_FAILURES) || 3,
+);
+const WORKER_DEGRADED_AFTER_COLLECTION_FAILURES = Math.max(
+  1,
+  Number(process.env.WORKER_DEGRADED_AFTER_COLLECTION_FAILURES) || 3,
+);
 
-/**
- * Write a heartbeat to both the filesystem (for Docker health checks) and the
- * database (for the web dashboard). Returns the database record so callers
- * can chain further checks.
- */
-export async function writeHeartbeat(
-  workerId: string,
-  now = new Date(),
-): Promise<void> {
-  await Promise.all([
-    writeFile(WORKER_HEARTBEAT_FILE, now.toISOString(), "utf8"),
-    db
-      .insert(runtimeHealth)
-      .values({
-        service: `worker:${workerId}`,
-        status: "ok",
-        lastHeartbeatAt: now,
-        detail: { pid: process.pid, workerId },
-      })
-      .onConflictDoUpdate({
-        target: runtimeHealth.service,
-        set: {
-          status: "ok",
-          lastHeartbeatAt: now,
-          detail: { pid: process.pid, workerId },
-        },
-      }),
-  ]);
+interface WorkerState {
+  pollStartedAt: Date | null;
+  lastPollStartedAt: Date | null;
+  lastPollCompletedAt: Date | null;
+  lastSuccessfulPollAt: Date | null;
+  lastPollErrorName: string | null;
+  consecutivePollFailures: number;
+  lastCollectionSuccessAt: Date | null;
+  lastCollectionFailureAt: Date | null;
+  consecutiveCollectionFailures: number;
+  pipeline: { analysis: PipelineStage; projection: PipelineStage };
 }
 
-/**
- * Start a periodic heartbeat timer. Returns a handle so the caller can
- * stop it during graceful shutdown. Heartbeat failures are logged but never
- * crash the worker — the fencing token in the lease is the real safety net.
- */
-export function startHeartbeatTimer(
-  workerId: string,
-  intervalMs: number,
-  onError: (error: unknown) => void,
-): NodeJS.Timeout {
-  let running = false;
-  const timer = setInterval(() => {
-    if (running) return;
-    running = true;
-    writeHeartbeat(workerId)
-      .catch(onError)
-      .finally(() => {
-        running = false;
-      });
-  }, intervalMs);
-  return timer;
+export async function writeHeartbeat(state: WorkerState, now = new Date()) {
+  const status = deriveWorkerRuntimeStatus({
+    ...state,
+    pollFailureThreshold: WORKER_DEGRADED_AFTER_POLL_FAILURES,
+    collectionFailureThreshold: WORKER_DEGRADED_AFTER_COLLECTION_FAILURES,
+  });
+  const detail = { pid: process.pid, workerId: getLeaseWorkerId(), ...state };
+  await Promise.all([
+    writeFile(WORKER_HEARTBEAT_FILE, now.toISOString(), "utf8"),
+    db.insert(runtimeHealth).values({
+      service: getWorkerHealthService(),
+      status,
+      lastHeartbeatAt: now,
+      detail,
+    }).onConflictDoUpdate({
+      target: runtimeHealth.service,
+      set: { status, lastHeartbeatAt: now, detail },
+    }),
+  ]);
 }

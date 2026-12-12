@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import evaluationCases from "../tests/fixtures/content-rule-evaluation.json";
 import {
   CONTENT_RULE_MIN_ACCURACY,
@@ -5,36 +6,38 @@ import {
   CONTENT_RULE_RELEASE_TARGET_ACCURACY,
   CONTENT_RULE_RELEASE_TARGET_MACRO_F1,
   evaluateContentRules,
-  type ContentRuleEvaluationCase,
+  parseContentRuleCases,
 } from "../src/lib/content-rule-evaluation";
 
-const report = evaluateContentRules(evaluationCases as ContentRuleEvaluationCase[]);
-process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
-const acc = (report.accuracy * 100).toFixed(1);
-console.error(
-  `Rule regression baseline: ${report.failures.length} known assertion mismatches `
-  + `(accuracy: ${acc}%, macro F1: ${(report.macroF1 * 100).toFixed(1)}%). `
-  + "The command fails only when this measured floor regresses.",
-);
-if (
-  report.accuracy < CONTENT_RULE_RELEASE_TARGET_ACCURACY
-  || report.macroF1 < CONTENT_RULE_RELEASE_TARGET_MACRO_F1
-) {
-  console.error(
-    `QUALITY GAP: release target is ${(CONTENT_RULE_RELEASE_TARGET_ACCURACY * 100).toFixed(0)}% accuracy / `
-    + `${(CONTENT_RULE_RELEASE_TARGET_MACRO_F1 * 100).toFixed(0)}% macro F1. `
-    + "Rule-only classification remains a fallback; this warning is not a CI regression failure.",
-  );
+function percent(value: number) {
+  return (value * 100).toFixed(1) + "%";
 }
-if (report.accuracy < CONTENT_RULE_MIN_ACCURACY) {
-  console.error(`ERROR: accuracy below ${CONTENT_RULE_MIN_ACCURACY * 100}% threshold`);
-  process.exitCode = 1;
+
+function main(args: string[]) {
+  if (args.length && (args.length !== 2 || args[0] !== "--gold" || !args[1] || args[1].startsWith("--"))) {
+    throw new Error("Usage: content:evaluate [--gold <json-path>]");
+  }
+  const gold = args[1];
+  const input = gold ? JSON.parse(readFileSync(gold, "utf8")) : evaluationCases;
+  const report = evaluateContentRules(parseContentRuleCases(input));
+  console.log(JSON.stringify(report, null, 2));
+  const f1 = report.contentType.assertions ? percent(report.macroF1) : "n/a";
+  console.error(`Assertions: ${report.passedAssertions}/${report.assertionCount} (${percent(report.accuracy)}), macro F1: ${f1}.`);
+  if (gold) {
+    console.error("Custom sample. The bundled fixture's CI thresholds do not apply.");
+    return;
+  }
+  console.error(`CI regression floor: ${percent(CONTENT_RULE_MIN_ACCURACY)} assertions, ${percent(CONTENT_RULE_MIN_MACRO_F1)} macro F1.`);
+  if (report.accuracy < CONTENT_RULE_RELEASE_TARGET_ACCURACY || report.macroF1 < CONTENT_RULE_RELEASE_TARGET_MACRO_F1) {
+    console.error(`QUALITY GAP: target is ${percent(CONTENT_RULE_RELEASE_TARGET_ACCURACY)} assertions / ${percent(CONTENT_RULE_RELEASE_TARGET_MACRO_F1)} macro F1.`);
+  }
+  if (report.accuracy < CONTENT_RULE_MIN_ACCURACY || report.macroF1 < CONTENT_RULE_MIN_MACRO_F1) {
+    throw new Error("Content rules fell below the regression floor.");
+  }
 }
-if (report.macroF1 < CONTENT_RULE_MIN_MACRO_F1) {
-  console.error(`ERROR: macro F1 below ${CONTENT_RULE_MIN_MACRO_F1} threshold`);
-  process.exitCode = 1;
-}
-if (report.zeroAssertionCases > 0) {
-  console.error(`ERROR: ${report.zeroAssertionCases} fixture case(s) contain no assertions`);
+
+try { main(process.argv.slice(2)); }
+catch (error) {
+  console.error(error instanceof Error ? error.message : String(error));
   process.exitCode = 1;
 }

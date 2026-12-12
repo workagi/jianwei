@@ -1,5 +1,5 @@
 import type { PlatformType } from "@/connectors/types";
-import { claimStage } from "./event-claims";
+import { conflictingTitleEvidence, titleEvidence } from "./event-title";
 import { sameEventOccurrence, type EventSignal } from "./event-signals";
 
 export interface ClusterableReaderItem {
@@ -81,22 +81,8 @@ function sharedMeaningfulTags(left: string[], right: string[]): number {
     .filter((tag) => tag.length >= 2 && !GENERIC_TAGS.has(tag) && normalized.has(tag)).length;
 }
 
-/** Product versions and explicit dates are identity evidence, not stop words. */
 export function conflictingEventIdentity(left: string, right: string): boolean {
-  const identities = (title: string) => {
-    const result = new Map<string, Set<string>>();
-    for (const match of title.normalize("NFKC").toLowerCase().matchAll(/\b([a-z][a-z0-9]*(?:[- ][a-z]+)*)[- ]?v?(\d+(?:\.\d+)*(?:[-a-z0-9]*)?)/g)) {
-      const versions = result.get(match[1]) ?? new Set<string>();
-      versions.add(match[2]);
-      result.set(match[1], versions);
-    }
-    const dates = [...title.matchAll(/\b20\d{2}[-/]\d{1,2}[-/]\d{1,2}\b/g)].map((match) => match[0].split(/[-/]/).map(Number).join("-"));
-    if (dates.length) result.set("date", new Set(dates));
-    return result;
-  };
-  const a = identities(left);
-  const b = identities(right);
-  return [...a].some(([entity, versions]) => b.has(entity) && ![...versions].some((version) => b.get(entity)!.has(version)));
+  return conflictingTitleEvidence(titleEvidence({ title: left }), titleEvidence({ title: right }));
 }
 
 export function isLikelySameEvent(
@@ -104,12 +90,25 @@ export function isLikelySameEvent(
   right: ClusterableReaderItem,
   maxDistanceMs = MAX_EVENT_DISTANCE_MS,
 ): boolean {
-  if (conflictingEventIdentity(left.title, right.title)) return false;
   if (!eventDatesWithinWindow(left.date, right.date, maxDistanceMs)) return false;
+  const a = titleEvidence(left), b = titleEvidence(right);
+  if (conflictingTitleEvidence(a, b)) return false;
   if (left.eventSignal && right.eventSignal) return sameEventOccurrence(left.eventSignal, right.eventSignal);
-  if (left.source === right.source && left.platform === right.platform) return false;
-  const aStage = claimStage(left.title), bStage = claimStage(right.title);
-  if (aStage !== bStage && aStage !== "unknown" && bStage !== "unknown") return false;
+  if (a.stage !== b.stage && a.stage !== "unknown" && b.stage !== "unknown") return false;
+  const samePublisher = left.source === right.source && left.platform === right.platform;
+  const withinDay = eventDatesWithinWindow(left.date, right.date, 24 * 60 * 60 * 1_000);
+  if (samePublisher && (!withinDay || !left.source.trim() || left.source === left.platform
+    || /^(?:未知来源|unknown|rss)$/i.test(left.source.trim()))) return false;
+  if (a.action && a.action === b.action && a.stage === b.stage) return true;
+  // Same-publisher and bilingual reports need stronger evidence than shared
+  // words. The same release must name both the actor and a versioned product.
+  if (a.releaseLanguage && b.releaseLanguage && a.subject === b.subject && a.object === b.object
+    && (a.releaseLanguage !== b.releaseLanguage || normalizeEventTitle(left.title) === normalizeEventTitle(right.title))
+    && withinDay) return true;
+  if (samePublisher) {
+    if (a.fix && a.fix === b.fix && a.stage === b.stage) return true;
+    return Boolean(a.intro && b.intro && a.intro !== b.intro && [...a.versions].some(version => b.versions.has(version)));
+  }
   const leftTitle = normalizeEventTitle(left.title);
   const rightTitle = normalizeEventTitle(right.title);
   if (leftTitle.length < 8 || rightTitle.length < 8) return false;
@@ -122,9 +121,9 @@ export function isLikelySameEvent(
 /** A matching neighbour cannot bridge conflicting identities or extend the event's time window. */
 export function canJoinEventGroup(members: ClusterableReaderItem[], item: ClusterableReaderItem): boolean {
   return members.every((member) =>
-    !conflictingEventIdentity(member.title, item.title)
-      && !(member.eventSignal && item.eventSignal && !sameEventOccurrence(member.eventSignal, item.eventSignal))
-      && eventDatesWithinWindow(member.date, item.date, MAX_EVENT_DISTANCE_MS),
+    eventDatesWithinWindow(member.date, item.date, MAX_EVENT_DISTANCE_MS)
+      && !conflictingTitleEvidence(titleEvidence(member), titleEvidence(item))
+      && !(member.eventSignal && item.eventSignal && !sameEventOccurrence(member.eventSignal, item.eventSignal)),
   ) && members.some((member) => isLikelySameEvent(member, item));
 }
 
@@ -199,19 +198,45 @@ export function groupPersistedEvents<T extends ClusterableReaderItem>(items: T[]
   }).sort((a, b) => timestamp(b.date) - timestamp(a.date));
 }
 
-export function buildFeaturedFeed<T extends ClusterableReaderItem>(
-  items: T[],
-  options: { maxItems?: number; balancePlatforms?: boolean; persisted?: boolean } = {},
-): Array<T & { relatedSources: RelatedEventSource[] }> {
+type FeaturedOptions = { maxItems?: number; balancePlatforms?: boolean; persisted?: boolean };
+
+/** Keep the score and its source together. Earlier platform wins an exact tie. */
+export function bestDocumentObservations<T extends { id: string }>(rows: T[], score: (row: T) => number): T[] {
+  const best = new Map<string, T>();
+  for (const row of rows) {
+    const previous = best.get(row.id);
+    if (!previous || score(row) > score(previous)) best.set(row.id, row);
+  }
+  return [...best.values()];
+}
+
+export function isFeaturedCandidate(item: ClusterableReaderItem) {
+  return item.score >= 60 && item.title.trim().length >= 4
+    && item.excerpt.trim().length >= 20 && item.whyKept.trim().length >= 12;
+}
+
+function rankFeatured<T extends ClusterableReaderItem>(items: T[], persisted?: boolean) {
+  // A higher-scoring observation can still have an unusable title or excerpt.
+  const eligible = items.filter(isFeaturedCandidate);
+  const grouped = persisted
+    ? groupPersistedEvents(bestDocumentObservations(eligible, item => item.score))
+    : clusterReaderItems(eligible);
+  return rankEvents(grouped);
+}
+
+function rankEvents<T extends ClusterableReaderItem>(items: T[], now = Date.now()): T[] {
+  // Score each event once at the same instant, including near the freshness cutoff.
+  return items.map(item => ({ item, rank: featuredEventRank(item, now), date: timestamp(item.date) }))
+    .sort((a, b) => b.rank - a.rank || b.date - a.date)
+    .map(({ item }) => item);
+}
+
+export function buildFeaturedFeed<T extends ClusterableReaderItem>(items: T[], options: FeaturedOptions = {}) {
+  return browseFeatured(rankFeatured(items, options.persisted), options);
+}
+
+function browseFeatured<T extends ClusterableReaderItem>(clustered: T[], options: FeaturedOptions): T[] {
   const maxItems = options.maxItems ?? 36;
-  const eligible = items.filter((item) =>
-    item.score >= 60
-      && item.title.trim().length >= 4
-      && item.excerpt.trim().length >= 20
-      && item.whyKept.trim().length >= 12,
-  );
-  const clustered = (options.persisted ? groupPersistedEvents(eligible) : clusterReaderItems(eligible))
-    .sort((a, b) => featuredEventRank(b) - featuredEventRank(a) || timestamp(b.date) - timestamp(a.date));
   if (!options.balancePlatforms) return clustered.slice(0, maxItems).sort((a, b) => timestamp(b.date) - timestamp(a.date));
 
   const softLimit = Math.max(4, Math.ceil(maxItems / 4));
@@ -267,9 +292,10 @@ export function selectTopFeaturedEvents<T extends ClusterableReaderItem & { rela
   options: { limit?: number; now?: number } = {},
 ): T[] {
   const limit = options.limit ?? 3;
-  const ranked = [...items].sort((a, b) =>
-    featuredEventRank(b, options.now) - featuredEventRank(a, options.now) || timestamp(b.date) - timestamp(a.date),
-  );
+  return takeTopEvents(rankEvents(items, options.now), limit);
+}
+
+function takeTopEvents<T extends ClusterableReaderItem>(ranked: T[], limit: number): T[] {
   const selected: T[] = [];
   const overflow: T[] = [];
   const sources = new Set<string>();
@@ -278,6 +304,7 @@ export function selectTopFeaturedEvents<T extends ClusterableReaderItem & { rela
     if (!sources.has(sourceKey) && selected.length < limit) {
       selected.push(item);
       sources.add(sourceKey);
+      if (selected.length === limit) break;
     } else {
       overflow.push(item);
     }
@@ -287,10 +314,10 @@ export function selectTopFeaturedEvents<T extends ClusterableReaderItem & { rela
 }
 
 /** Rank the bounded candidate population before applying the browse-list cap. */
-export function buildFeaturedSelection<T extends ClusterableReaderItem>(items: T[], options: { balancePlatforms?: boolean; persisted?: boolean; maxItems?: number } = {}) {
-  const candidates = buildFeaturedFeed(items, { persisted: options.persisted, maxItems: Number.MAX_SAFE_INTEGER });
-  const topItems = selectTopFeaturedEvents(candidates);
-  const browse = buildFeaturedFeed(items, options);
+export function buildFeaturedSelection<T extends ClusterableReaderItem>(items: T[], options: FeaturedOptions = {}) {
+  const candidates = rankFeatured(items, options.persisted);
+  const topItems = takeTopEvents(candidates, Math.min(3, options.maxItems ?? 36));
+  const browse = browseFeatured(candidates, options);
   const selected = new Map<string, typeof candidates[number]>();
   for (const item of [...topItems, ...browse]) {
     if (selected.size >= (options.maxItems ?? 36)) break;

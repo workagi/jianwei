@@ -1,0 +1,28 @@
+{
+  "before": {
+    "mode": "changes",
+    "materials": 20000,
+    "times": [
+      3666,
+      3201,
+      3169
+    ],
+    "medianMs": 3201,
+    "selects": 104,
+    "cards": 1,
+    "representativeId": "c4ca4238-a0b9-2382-0dcc-509a6f75849b"
+  },
+  "after": {
+    "mode": "changes",
+    "materials": 20000,
+    "times": [
+      1246,
+      1205,
+      1218
+    ],
+    "medianMs": 1218,
+    "selects": 104,
+    "cards": 1,
+    "representativeId": "c4ca4238-a0b9-2382-0dcc-509a6f75849b"
+  }
+}

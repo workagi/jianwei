@@ -202,11 +202,12 @@ export function SummarySettings() {
         setBackfillMsg("模型 API 还没有启用。请先保存模型 API 设置，再补跑旧内容。");
         return;
       }
-      setBackfillMsg(
-        `已路由 ${j.processed ?? j.candidates ?? 0} 条旧内容，生成或修复摘要 ${j.updated ?? 0} 条；模型成功 ${stats.succeeded ?? 0}/${stats.attempted ?? 0}` +
-          (stats.status ? `（${stats.status}）` : "") +
-          (stats.errorMessage ? `。最后错误：${stats.errorMessage}` : ""),
-      );
+      const messages = [`已处理 ${j.processed ?? 0} 篇，生成或更新摘要 ${j.updated ?? 0} 篇。`];
+      if (stats.deferred) {
+        messages.push(`今日模型额度已用完，另有 ${stats.deferred} 篇未发出请求，不计入失败次数。额度恢复后可再次补跑。`);
+      }
+      if (stats.failed) messages.push(`模型处理失败 ${stats.failed} 篇。${stats.errorMessage ?? ""}`);
+      setBackfillMsg(messages.join(""));
     } catch {
       setErr("网络错误，无法补跑摘要/标签");
     } finally {

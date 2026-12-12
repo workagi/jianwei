@@ -4,7 +4,7 @@
  * 通过后台「模型 API」面板驱动，无需改任何文件：
  *   - 面板保存 provider、OpenAI-compatible Base URL、模型名与 API Key 到 api_credentials 表；
  *   - worker 每轮把 SUMMARY_PROVIDER / SUMMARY_BASE_URL / SUMMARY_API_KEY / SUMMARY_SKIP_PLATFORMS
- *     等刷新进 process.env（见 worker/index.ts 的 refreshCredentials）；
+ *     等刷新进 process.env（见 worker/source-settings.ts 的 refreshCredentials）；
  *   - 本模块按 process.env 实时读取，保存后下一轮采集即生效。
  *
  * 默认 SUMMARY_PROVIDER 未配置（或选「关闭」），generateSummaryAttempt 直接返回 disabled，
@@ -25,7 +25,7 @@ import { normalizeContentType, normalizeTopicTags, type ContentTypeId } from "@/
 import { normalizeRelevanceScore, normalizeRetentionReason } from "@/lib/content-retention";
 import { waitForDistributedRateLimit } from "@/lib/distributed-rate-limit";
 import { createStructuredLogger } from "@/lib/structured-log";
-import { ModelHttpError, requestModelJson } from "@/lib/model-receipts";
+import { ModelBudgetExhausted, ModelHttpError, requestModelJson } from "@/lib/model-receipts";
 
 const analysisLog = createStructuredLogger({ service: "content-analysis" });
 
@@ -58,7 +58,7 @@ interface ProviderGenerationResult {
   outputTokens?: number;
 }
 
-export type SummaryAttemptStatus = "success" | "skipped" | "disabled" | "failed" | "rate_limited" | "timeout";
+export type SummaryAttemptStatus = "success" | "skipped" | "disabled" | "deferred" | "failed" | "rate_limited" | "timeout";
 
 export interface SummaryAttemptResult {
   eventSignal?: EventSignal;
@@ -85,6 +85,7 @@ export interface SummaryRunStats {
   attempted: number;
   succeeded: number;
   failed: number;
+  deferred?: number;
   reused?: number;
   inputTokens?: number;
   outputTokens?: number;
@@ -179,17 +180,7 @@ function summarySkipPlatforms(): Set<string> {
  * 读取 env 为实时值（后台保存后下一轮 worker 刷新即生效）。
  */
 export function isSummaryActiveFor(platform: string): boolean {
-  if (summarySkipPlatforms().has(platform)) return false;
-  const name = (process.env.SUMMARY_PROVIDER ?? "").trim().toLowerCase();
-  return [
-    "openai_compatible",
-    "custom",
-    "deepseek",
-    "volcengine",
-    "openai",
-    "claude",
-    "anthropic",
-  ].includes(name);
+  return !summarySkipPlatforms().has(platform) && isSummaryEnabled();
 }
 
 function positiveInt(value: string | undefined, fallback: number): number {
@@ -357,7 +348,13 @@ function makeOpenAICompatibleProvider(options: OpenAICompatibleOptions): Summary
         if (responseFormatUnsupported) {
           const compatibleBody = { ...requestBody };
           delete compatibleBody.response_format;
-          received = await send(compatibleBody);
+          try {
+            received = await send(compatibleBody);
+          } catch (retryError) {
+            // If a fallback is blocked, the original HTTP 400 still counts.
+            if (retryError instanceof ModelBudgetExhausted) throw new ModelBudgetExhausted(true);
+            throw retryError;
+          }
         } else {
           throw error;
         }
@@ -595,8 +592,8 @@ export function isSummaryEnabled(): boolean {
 function classifySummaryError(providerName: string, err: unknown): Omit<SummaryAttemptResult, "provider"> {
   const msg = err instanceof Error ? err.message : String(err);
   const lower = msg.toLowerCase();
-  if (msg === "MODEL_DAILY_BUDGET_EXHAUSTED") {
-    return { status: "rate_limited", errorCode: msg, errorMessage: "今日模型调用预算已用完，等待下一预算周期" };
+  if (err instanceof ModelBudgetExhausted) {
+    return { status: err.afterRequest ? "rate_limited" : "deferred", errorCode: msg, errorMessage: "今日模型调用预算已用完，等待下一预算周期" };
   }
   if (msg === "MODEL_RECEIPT_OUTCOME_UNKNOWN") {
     return { status: "failed", errorCode: msg, errorMessage: "已有请求结果不明，停止重复付费；请核对模型回执" };
@@ -943,7 +940,9 @@ export async function generateSummaryAttempt(
       errorCode: classified.errorCode,
       errorMessage: classified.errorMessage,
     };
-    if (classified.status === "timeout" || classified.status === "rate_limited") {
+    if (classified.status === "deferred") {
+      analysisLog.info("analysis.item.deferred", fields);
+    } else if (classified.status === "timeout" || classified.status === "rate_limited") {
       analysisLog.warn("analysis.item.failed", fields);
     } else {
       analysisLog.error("analysis.item.failed", fields);
@@ -1010,6 +1009,11 @@ export async function generateSummariesWithStats(items: NormalizedItem[], signal
         sawDisabled = true;
         continue;
       }
+      if (result.status === "deferred") {
+        stats.deferred = (stats.deferred ?? 0) + 1;
+        if (!stats.failed) lastError = { errorCode: result.errorCode, errorMessage: result.errorMessage };
+        continue;
+      }
       stats.attempted += 1;
       if (result.reused) stats.reused = (stats.reused ?? 0) + 1;
       if (result.status === "success" && result.summary) {
@@ -1040,8 +1044,8 @@ export async function generateSummariesWithStats(items: NormalizedItem[], signal
     Array.from({ length: Math.min(summaryMaxConcurrency(), items.length) }, worker),
   );
   if (stats.attempted === 0) {
-    stats.status = sawDisabled ? "disabled" : "not_applicable";
-  } else if (stats.failed === 0) {
+    stats.status = stats.deferred ? "rate_limited" : sawDisabled ? "disabled" : "not_applicable";
+  } else if (stats.failed === 0 && !stats.deferred) {
     stats.status = "success";
   } else if (stats.succeeded > 0) {
     stats.status = "partial";
@@ -1057,6 +1061,7 @@ export async function generateSummariesWithStats(items: NormalizedItem[], signal
     attempted: stats.attempted,
     succeeded: stats.succeeded,
     failed: stats.failed,
+    deferred: stats.deferred ?? 0,
     inputTokens: stats.inputTokens ?? 0,
     outputTokens: stats.outputTokens ?? 0,
     errorCode: stats.errorCode,

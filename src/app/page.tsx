@@ -7,7 +7,7 @@ import type { PlatformType } from "@/connectors/types";
 import { CONTENT_TYPE_FILTERS, contentTypeFromLegacyTag, getContentTypeFilter } from "@/lib/item-tags";
 
 import { readerHref } from "@/lib/reader-navigation";
-import { loadContentPipelineView } from "@/lib/content-pipeline";
+import { loadReaderPipelineSummary } from "@/lib/content-pipeline";
 
 export const dynamic = "force-dynamic";
 
@@ -57,7 +57,7 @@ export default async function Home({
     followedOnly: isChangesView && sp.followed === "1",
   });
   const { items, usingDemo, total, totalIsExact, page, hasPrevious, hasNext, balancedOverview } = feed;
-  const emptyPipeline = !items.length && !usingDemo && !feed.unavailable && (isChangesView || isFollowedView) ? await loadContentPipelineView() : undefined;
+  const emptyPipeline = !items.length && !usingDemo && !feed.unavailable && (isChangesView || isFollowedView) ? await loadReaderPipelineSummary() : undefined;
   const latestRecord = items.length ? new Date(Math.max(...items.map(item => new Date(item.date).getTime()))).toLocaleString("zh-CN", {
     month: "2-digit",
     day: "2-digit",
@@ -204,7 +204,11 @@ export default async function Home({
       )) : (
         <section className="timeline" aria-label="信息时间线">
           <div className="empty-state">
-            {emptyPipeline?.available && <p>全库来源记录：{emptyPipeline.total} 条，自动分析待办 {emptyPipeline.analysisPending} 篇，未自动排队 {emptyPipeline.analysisUnqueued} 篇，理解失败 {emptyPipeline.analysisFailed} 条，变化待处理 {emptyPipeline.projectionPending} 条。<Link className="inline-link" href="/admin/connectors">查看处理状态</Link></p>}
+            {emptyPipeline && <p>
+              全库共 {emptyPipeline.total} 篇原稿，自动分析待办 {emptyPipeline.analysisPending} 篇，
+              未自动排队 {emptyPipeline.analysisUnqueued} 篇，分析失败 {emptyPipeline.analysisFailed} 篇，
+              等待更新事件 {emptyPipeline.projectionPending} 篇。<Link className="inline-link" href="/admin/connectors">查看处理状态</Link>
+            </p>}
             {feed.unavailable ? (
               <p>暂时无法读取内容，请稍后刷新；若持续出现，请到管理后台检查数据库连接与迁移状态。</p>
             ) : search ? (

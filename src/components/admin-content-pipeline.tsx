@@ -1,9 +1,10 @@
 import { AlertTriangle, CheckCircle2, CircleAlert, Database, FileText, Sparkles, Tags, Target } from "lucide-react";
+import type { AdminPipelineRuntime, PipelineStage } from "@/lib/admin-pipeline-runtime";
 import type { ContentPipelineView, PipelineAttentionItem } from "@/lib/content-pipeline";
 
-function statusLabel(view: ContentPipelineView): { label: string; tone: string } {
+function statusLabel(view: ContentPipelineView, runtimeIssue: boolean): { label: string; tone: string } {
   if (!view.available) return { label: "暂时无法统计", tone: "warning" };
-  if (view.attention.some((item) => item.tone === "danger")) return { label: "需要检查", tone: "warning" };
+  if (runtimeIssue || view.attention.some((item) => item.tone === "danger")) return { label: "需要检查", tone: "warning" };
   if (view.attention.some((item) => item.tone === "warning" || item.tone === "info")) return { label: "有待处理", tone: "warning" };
   return { label: "处理正常", tone: "ok" };
 }
@@ -26,8 +27,41 @@ function formatLastRun(value: Date | null): string {
   }).format(value)}`;
 }
 
-export function AdminContentPipeline({ view }: { view: ContentPipelineView }) {
-  const status = statusLabel(view);
+const stageLabels = {
+  idle: "空闲", success: "已完成", paused: "已暂停", error: "运行异常", busy: "其他实例处理中", disabled: "未启用",
+} satisfies Record<PipelineStage["outcome"], string>;
+
+const clock = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai", month: "2-digit", day: "2-digit",
+  hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
+});
+
+function StageStatus({ label, stage }: { label: string; stage: PipelineStage | null }) {
+  if (!stage) return null;
+  const { outcome, running, pending, failures, startedAt, completedAt, processed, durationMs } = stage;
+  const state = running ? "处理中" : pending && outcome === "idle" ? "等待处理" : stageLabels[outcome];
+  const detail = [state];
+  if (running && startedAt) detail.push(`${clock.format(new Date(startedAt))} 开始`);
+  if (pending && (running || outcome !== "idle")) detail.push("有后续任务");
+  if (failures > 0) detail.push(`连续异常 ${failures} 次`);
+  if (completedAt && (processed > 0 || outcome === "success")) {
+    detail.push(`上批处理 ${processed} 条`);
+    detail.push(clock.format(new Date(completedAt)) + " 完成");
+    if (durationMs !== null) detail.push(`${Math.round(durationMs)} ms`);
+  }
+  const tone = failures || outcome === "error" ? "danger" : outcome === "paused" ? "warning" : "info";
+  return (
+    <div className={`pipeline-attention ${tone}`}>
+      <AttentionIcon tone={tone} />
+      <span><strong>{label}</strong> · {detail.join(" · ")}</span>
+    </div>
+  );
+}
+
+export function AdminContentPipeline({ view, runtime = [] }: { view: ContentPipelineView; runtime?: AdminPipelineRuntime[] }) {
+  const runtimeIssue = runtime.some(worker => worker.stale || [worker.analysis, worker.projection]
+    .some(stage => stage && (stage.failures > 0 || stage.outcome === "error")));
+  const status = statusLabel(view, runtimeIssue);
   const wechatValue = view.wechatTotal > 0 ? `${view.wechatWithFullText}/${view.wechatTotal}` : "—";
 
   return (
@@ -63,6 +97,27 @@ export function AdminContentPipeline({ view }: { view: ContentPipelineView }) {
           <div><small>5 · 保留依据</small><strong>{view.explained}/{view.total}</strong><p>可解释率 {view.explainedPercent}%</p></div>
         </div>
       </div>
+
+      {runtime.length > 0 && (
+        <section aria-label="后台任务状态" className="pipeline-platform-panel mt-2.5">
+          {runtime.map((worker, index) => (
+            <div key={index} className="not-first:mt-3">
+              <div className="pipeline-section-title">
+                <strong>后台任务状态{runtime.length > 1 && ` · 实例 ${index + 1}`}</strong>
+                <span>最近心跳 {clock.format(worker.lastHeartbeatAt)}</span>
+              </div>
+              {worker.stale ? (
+                <div className="pipeline-attention warning">心跳已超时，暂时无法确认后台任务状态。</div>
+              ) : (
+                <div className="grid gap-2 md:grid-cols-2">
+                  <StageStatus label="自动分析" stage={worker.analysis} />
+                  <StageStatus label="事件归并" stage={worker.projection} />
+                </div>
+              )}
+            </div>
+          ))}
+        </section>
+      )}
 
       <div className="pipeline-detail-grid">
         <div className="pipeline-platform-panel">
@@ -102,7 +157,13 @@ export function AdminContentPipeline({ view }: { view: ContentPipelineView }) {
             </span>
           </div>
           <div className="pipeline-attention-list">
-            {view.attention.map((item, index) => (
+            {runtimeIssue && (
+              <div className="pipeline-attention warning">
+                <AttentionIcon tone="warning" />
+                <span>后台任务出现异常，请核对上方心跳时间和各阶段状态。</span>
+              </div>
+            )}
+            {view.attention.filter(item => !runtimeIssue || item.tone !== "ok").map((item, index) => (
               <div className={`pipeline-attention ${item.tone}`} key={`${item.text}-${index}`}>
                 <AttentionIcon tone={item.tone} />
                 <span>{item.text}</span>

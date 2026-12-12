@@ -1,0 +1,355 @@
+[
+  {
+    "id": "v2-c01",
+    "platform": "wechat",
+    "title": "镜河市公布生成式 AI 采购新规，公共部门须留存人工复核记录",
+    "bodyText": "根据昨日公布的管理办法，市属单位使用生成式人工智能起草对外文件时，应当指定人员审核并归档。新规自明年三月施行。",
+    "expectedContentType": "policy_safety",
+    "authorName": "镜河政务"
+  },
+  {
+    "id": "v2-c02",
+    "platform": "trendradar",
+    "title": "岫光浏览器新版上线，AI 侧栏新增 PDF 双语对照和段落朗读",
+    "bodyText": "本次更新面向 Windows 和 Mac 用户，手机端还得再等一等。",
+    "expectedContentType": "product_update",
+    "authorName": "软件速递"
+  },
+  {
+    "id": "v2-c03",
+    "platform": "web_search",
+    "title": "霁野智能完成近亿元 A 轮融资，主攻工业视觉质检",
+    "bodyText": "本轮由海盐湾创投领投，老股东跟投。公司计划在苏州扩建交付团队。",
+    "expectedContentType": "industry_business"
+  },
+  {
+    "id": "v2-c04",
+    "platform": "web_search",
+    "title": "专栏｜AI 搜索越方便，我越愿意为好编辑付费",
+    "bodyText": "作者认为，自动生成一份摘要越来越便宜，替读者判断哪些材料值得花半小时细读，反倒成了稀缺的本事。",
+    "expectedContentType": "opinion",
+    "authorName": "纸面杂志"
+  },
+  {
+    "id": "v2-c05",
+    "platform": "trendradar",
+    "title": "开源视频生成模型「青陆 1.5」正式发布",
+    "bodyText": "青陆团队同步公布了 3B、9B 两个规格的模型参数和配套推理代码。",
+    "expectedContentType": "model_release"
+  },
+  {
+    "id": "v2-c06",
+    "platform": "x",
+    "title": null,
+    "bodyText": "个人看法，给每个同事都买一套 AI 办公工具有点早。我们团队最缺的还是一份大家都愿意更新的项目文档。",
+    "expectedContentType": "opinion",
+    "authorName": "OpenAI 观察手记",
+    "forbiddenTopicTags": [
+      "OpenAI"
+    ]
+  },
+  {
+    "id": "v2-c07",
+    "platform": "web_search",
+    "title": "AI 修图工具砂梨把「一键去路人」搬上了网页",
+    "bodyText": "过去只能在手机端处理的照片，现在拖进浏览器就能修改。免登录用户每天可免费下载三张。",
+    "expectedContentType": "product_update"
+  },
+  {
+    "id": "v2-c08",
+    "platform": "web_search",
+    "title": "Speculative decoding cuts latency on short prompts, study finds",
+    "bodyText": "A controlled experiment on six language models found that the speedup shrinks as context grows. The paper reports separate measurements for prefill and generation.",
+    "expectedContentType": "research"
+  },
+  {
+    "id": "v2-c09",
+    "platform": "wechat",
+    "title": "新论文给 AI 阅卷做了个盲测，改个名字会影响分数吗？",
+    "bodyText": "研究者对同一批作文随机替换署名，重复打分 30 次。控制篇幅和题材后，部分模型的得分差异依然显著。",
+    "expectedContentType": "research",
+    "authorName": "论文早茶"
+  },
+  {
+    "id": "v2-c10",
+    "platform": "x",
+    "title": null,
+    "bodyText": "Just shipped shared folders in Maplemint Chat. Invite a teammate and they can pick up the conversation with all the same files attached.",
+    "expectedContentType": "product_update",
+    "authorName": "Maplemint"
+  },
+  {
+    "id": "v2-c11",
+    "platform": "x",
+    "title": null,
+    "bodyText": "Our new paper measures how often ChatGPT cites a source that actually backs its answer. Two librarians independently checked each of the 1,200 citations. Preprint and data below.",
+    "expectedContentType": "research",
+    "authorName": "Westmere NLP",
+    "requiredTopicTags": [
+      "ChatGPT"
+    ]
+  },
+  {
+    "id": "v2-c12",
+    "platform": "web_search",
+    "title": "How to build a receipt scanner with the OpenAI API",
+    "bodyText": "This walkthrough starts with a sample receipt, sends the image to the API, then validates the returned amount and currency with a short Python script.",
+    "expectedContentType": "tutorial",
+    "requiredTopicTags": [
+      "OpenAI"
+    ]
+  },
+  {
+    "id": "v2-c13",
+    "platform": "wechat",
+    "title": "这次更新，给写代码的朋友省一次复制粘贴",
+    "bodyText": "砾石编辑器现在可以把终端里的报错直接发给内置助手。点选错误行右边的「问 AI」，助手会同时看到报错信息和相关代码。",
+    "expectedContentType": "product_update",
+    "authorName": "砾石编辑器"
+  },
+  {
+    "id": "v2-c14",
+    "platform": "x",
+    "title": null,
+    "bodyText": "We’ve signed a deal to acquire Larchpin, the team behind the AI dubbing studio. The transaction is expected to close in March.",
+    "expectedContentType": "industry_business",
+    "authorName": "Fernwharf Media"
+  },
+  {
+    "id": "v2-c15",
+    "platform": "x",
+    "title": null,
+    "bodyText": "安全通告：栖墨 AI 笔记的部分共享链接曾意外展示私人摘要。我们已撤销受影响的链接，并逐一通知了相关用户。",
+    "expectedContentType": "policy_safety",
+    "authorName": "栖墨安全团队"
+  },
+  {
+    "id": "v2-c16",
+    "platform": "x",
+    "title": null,
+    "bodyText": "Meet Brindle-Embed, our new family of multilingual embedding models. Both the 300M and 1B checkpoints are now on Hugging Face.",
+    "expectedContentType": "model_release",
+    "authorName": "Brindle Lab"
+  },
+  {
+    "id": "v2-c17",
+    "platform": "trendradar",
+    "title": "云厂商砾川拿下秋湖汽车三年智算大单",
+    "bodyText": "双方签订了总额 4.2 亿元的算力采购合同，首批资源将用于自动驾驶模型训练。",
+    "expectedContentType": "industry_business"
+  },
+  {
+    "id": "v2-c18",
+    "platform": "wechat",
+    "title": "多模态大模型读不懂钟表，问题可能出在切图",
+    "bodyText": "一篇新预印本报告了消融实验结果。固定模型权重，只改变表盘在图像分块中的位置，读时正确率就相差 19 个百分点。",
+    "expectedContentType": "research",
+    "authorName": "视觉前沿周刊"
+  },
+  {
+    "id": "v2-c19",
+    "platform": "wechat",
+    "title": "鹊笺会议助手升级，纪要里的每句话都能点回录音了",
+    "bodyText": "从今天起，打开一份已经整理好的纪要，点一下句尾的小耳机就能听到对应的原声。旧会议也能用，录音得还在。",
+    "expectedContentType": "product_update",
+    "authorName": "鹊笺团队"
+  },
+  {
+    "id": "v2-c20",
+    "platform": "x",
+    "title": null,
+    "bodyText": "I think the most underrated part of an AI coding assistant is knowing when to stop. A tiny diff I can read over coffee beats a clever rewrite every time.",
+    "expectedContentType": "opinion",
+    "authorName": "Mira writes code"
+  },
+  {
+    "id": "v2-c21",
+    "platform": "x",
+    "title": null,
+    "bodyText": "Gemini 小教程：拍题时把自己的草稿也拍进去，发一句「只告诉我从哪一行开始算错，先别给答案」。接着把那一行重算一遍再发回去。",
+    "expectedContentType": "tutorial",
+    "authorName": "晚自习笔记",
+    "requiredTopicTags": [
+      "Gemini"
+    ]
+  },
+  {
+    "id": "v2-c22",
+    "platform": "x",
+    "title": null,
+    "bodyText": "分享一个用 Claude 校对英文合同译稿的小技巧。把原文和译文分成两栏，先让它只圈出数字不一致的地方，再开一轮核对专有名词。",
+    "expectedContentType": "tutorial",
+    "authorName": "阿敏译事",
+    "requiredTopicTags": [
+      "Claude"
+    ]
+  },
+  {
+    "id": "v2-c23",
+    "platform": "wechat",
+    "title": "枫舟首个端侧语言模型来了，最小版本只有 0.8B",
+    "bodyText": "今天枫舟智能正式推出 MapleLM 系列，首批开放下载的是面向手机的 0.8B 和 2B 模型。更大的版本仍在训练。",
+    "expectedContentType": "model_release",
+    "authorName": "AI 硬件笔记"
+  },
+  {
+    "id": "v2-c24",
+    "platform": "x",
+    "title": null,
+    "bodyText": "我们在论文里复现了五种大模型剪枝方法。统一校准集后，原本差了 8 分的两种方法只差 0.6 分了。附实验记录和代码。",
+    "expectedContentType": "research",
+    "authorName": "北屿计算实验室"
+  },
+  {
+    "id": "v2-c25",
+    "platform": "wechat",
+    "title": "用 ChatGPT 把一堆访谈录音整理成选题表",
+    "bodyText": "先把录音转成带时间戳的文字，按受访者分文件上传。再把文中的提示词贴进去，要求每个选题都附上原话和时间点，最后导出 CSV。",
+    "expectedContentType": "tutorial",
+    "authorName": "小高做内容",
+    "requiredTopicTags": [
+      "ChatGPT"
+    ],
+    "forbiddenTopicTags": [
+      "Claude"
+    ]
+  },
+  {
+    "id": "v2-c26",
+    "platform": "x",
+    "title": null,
+    "bodyText": "南杉发布了新一代语音合成模型 PineVoice 2。普通话和粤语的权重都放出来了，单卡就能跑。",
+    "expectedContentType": "model_release",
+    "authorName": "语音小报"
+  },
+  {
+    "id": "v2-c27",
+    "platform": "wechat",
+    "title": "大模型一定要有一张脸吗？",
+    "bodyText": "我一直不太喜欢给语音助手配上一张会眨眼的脸。等车的时候，我只想听完天气预报就把手机揣回口袋。",
+    "expectedContentType": "opinion",
+    "authorName": "设计师橙子"
+  },
+  {
+    "id": "v2-c28",
+    "platform": "x",
+    "title": null,
+    "bodyText": "等了好久！纸燕的 AI 听写终于支持离线用了。我刚把手机升到 4.6，飞行模式下也能转文字。",
+    "expectedContentType": "product_update",
+    "authorName": "阿潮的桌面"
+  },
+  {
+    "id": "v2-c29",
+    "platform": "wechat",
+    "title": "未成年人能用 AI 陪聊多久？澄浦发布征求意见稿",
+    "bodyText": "当地网信部门拟要求面向未成年人的陪伴类应用默认关闭深夜推送，连续对话超过一小时须弹窗提醒。公众可在本月底前提交意见。",
+    "expectedContentType": "policy_safety",
+    "authorName": "今日澄浦"
+  },
+  {
+    "id": "v2-c30",
+    "platform": "wechat",
+    "title": "一支做 AI 陪练的团队，卖给了自己的最大客户",
+    "bodyText": "青仞教育昨日公告，以 6300 万元现金收购听溪智能 100% 股权。去年，青仞一家就贡献了听溪四成收入。",
+    "expectedContentType": "industry_business",
+    "authorName": "教培观察站"
+  },
+  {
+    "id": "v2-c31",
+    "platform": "trendradar",
+    "title": "白湾州通过人工智能合成语音标识法案",
+    "bodyText": "法案要求竞选广告使用 AI 模仿真人声音时，必须在开头以口播形式披露。",
+    "expectedContentType": "policy_safety"
+  },
+  {
+    "id": "v2-c32",
+    "platform": "wechat",
+    "title": "AI 客服这门生意，岸苔科技第一次赚到了钱",
+    "bodyText": "最新财报显示，岸苔三季度营收 1.7 亿元，同比增长 43%。其中，按席位付费的 AI 客服业务首次录得季度盈利。",
+    "expectedContentType": "industry_business",
+    "authorName": "财务放大镜"
+  },
+  {
+    "id": "v2-c33",
+    "platform": "web_search",
+    "title": "Privacy regulator fines AI transcription firm over recordings kept without consent",
+    "bodyText": "The Northbay Data Office ordered Reedcap AI to erase the affected voice files and pay a fine for violating data protection rules.",
+    "expectedContentType": "policy_safety"
+  },
+  {
+    "id": "v2-c34",
+    "platform": "x",
+    "title": null,
+    "bodyText": "Effective Monday, our district will prohibit uploading identifiable student records to public AI chatbots. The board adopted the new privacy policy last night.",
+    "expectedContentType": "policy_safety",
+    "authorName": "East Willow Schools"
+  },
+  {
+    "id": "v2-c35",
+    "platform": "x",
+    "title": null,
+    "bodyText": "刚收到内部信，松盾机器人创始人卸任 CEO，原销售负责人下周一正式接手。创始人仍然担任董事长。",
+    "expectedContentType": "industry_business",
+    "authorName": "创业线记者小田"
+  },
+  {
+    "id": "v2-c36",
+    "platform": "web_search",
+    "title": "Ravelin AI releases its first reasoning model, Kite-R1",
+    "bodyText": "Kite-R1 is a 14B language model trained for mathematical reasoning. The weights and tokenizer are available for download as of this morning.",
+    "expectedContentType": "model_release"
+  },
+  {
+    "id": "v2-c37",
+    "platform": "wechat",
+    "title": "我为什么不再追着大模型排行榜换工具",
+    "bodyText": "我每天真正关心的是改完一篇稿子要来回几次。榜单差两分，对我来说远没有助手能不能记住编辑意见重要。",
+    "expectedContentType": "opinion",
+    "authorName": "老邱的工作台"
+  },
+  {
+    "id": "v2-c38",
+    "platform": "web_search",
+    "title": "手把手教你给本地大模型接上语音输入",
+    "bodyText": "第一步先在系统设置里选对麦克风，第二步安装离线转写组件。本文以 macOS 为例，最后还会演示怎么把快捷键绑定到听写。",
+    "expectedContentType": "tutorial",
+    "authorName": "DeepSeek 每日摘录",
+    "forbiddenTopicTags": [
+      "DeepSeek"
+    ]
+  },
+  {
+    "id": "v2-c39",
+    "platform": "x",
+    "title": null,
+    "bodyText": "用了三个月 ChatGPT，我最大的感受是，写初稿确实快了，可决定删掉哪一半依然得靠自己。对我来说，这才是写作里最费劲的活儿。",
+    "expectedContentType": "opinion",
+    "authorName": "阿禾",
+    "requiredTopicTags": [
+      "ChatGPT"
+    ]
+  },
+  {
+    "id": "v2-c40",
+    "platform": "wechat",
+    "title": "砚池开源多模态大模型 InkLake-VL-7B",
+    "bodyText": "这次放出的是基础版和指令微调版两套权重，允许商用。两者都能处理表格截图、手写票据和扫描件。",
+    "expectedContentType": "model_release",
+    "authorName": "砚池智能"
+  },
+  {
+    "id": "v2-c41",
+    "platform": "web_search",
+    "title": "把答案藏在文档中间，长上下文模型还找得到吗？",
+    "bodyText": "隽山大学的一项新研究把相同证据分别放在文首、文中和文末。对 12 个模型的测试显示，证据位置会显著影响问答准确率。",
+    "expectedContentType": "research"
+  },
+  {
+    "id": "v2-c42",
+    "platform": "wechat",
+    "title": "从空文件夹开始，搭一个能搜本地笔记的 AI 助手",
+    "bodyText": "跟着这份教程装好运行环境，再把笔记目录挂到索引服务。文末附了一组测试问题，方便你逐条检查引用是否准确。",
+    "expectedContentType": "tutorial",
+    "authorName": "山茶开发志"
+  }
+]

@@ -22,7 +22,7 @@ import type {
   WechatKeywordMonitorConfig,
   XMonitorConfig,
 } from "@/connectors/types";
-import { isWechatKeywordRuleConfig } from "@/connectors/types";
+import { SOURCE_PROVIDER_ROUTES } from "./ids";
 import { collectWechatKeywordRule, previewWechatKeywordRule } from "@/connectors/wechat/keyword-rule";
 import type { SourceProvider, SourceProviderDescriptor, SourceProviderId } from "./types";
 
@@ -46,17 +46,10 @@ export function resolveSourceProviderId(
   platform: PlatformType,
   config: Record<string, unknown>,
 ): SourceProviderId {
-  if (platform === "x") return config.provider === "x_grok" ? "x_grok" : "x_official";
-  if (platform === "wechat") {
-    if (isWechatKeywordRuleConfig(config)) return "wechat_keyword";
-    return config.provider === "zlzchat" ? "wechat_zlzchat" : "wechat_werss";
+  for (const route of SOURCE_PROVIDER_ROUTES) {
+    if (route.platform !== platform) continue;
+    if (!("field" in route) || config[route.field] === route.value) return route.id;
   }
-  if (platform === "web_search") {
-    if (config.provider === "tavily") return "web_tavily";
-    if (config.provider === "serper") return "web_serper";
-    return "web_brave";
-  }
-  if (platform === "trendradar") return "trendradar";
   throw new Error(`UNKNOWN_SOURCE_PROVIDER:${platform}`);
 }
 

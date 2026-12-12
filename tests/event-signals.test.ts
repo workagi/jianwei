@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { parseEventSignal, type EventSignal } from "@/lib/event-signals";
 import { developmentInputs, selectFreshDevelopments } from "@/lib/event-changes";
 import { isLikelySameEvent, type ClusterableReaderItem } from "@/lib/content-clustering";
-import { planEventAssignments } from "@/lib/event-projection";
+import { planEventAssignments } from "@/lib/event-assignment";
 import { parseAnalysisResponse } from "@/lib/summarizer";
 
 function signal(overrides: Partial<EventSignal> = {}): EventSignal {

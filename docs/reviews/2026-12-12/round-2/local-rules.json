@@ -1,0 +1,46 @@
+{
+  "before": {
+    "eventPlansMs": [
+      179,
+      180,
+      198,
+      188,
+      178,
+      179
+    ],
+    "eventPlanMedianMs": 179.5,
+    "classificationMs": [
+      65,
+      64,
+      65,
+      64,
+      65,
+      64,
+      69,
+      64
+    ],
+    "classificationMedianMs": 64.5
+  },
+  "after": {
+    "eventPlansMs": [
+      48,
+      46,
+      45,
+      47,
+      45,
+      46
+    ],
+    "eventPlanMedianMs": 46.0,
+    "classificationMs": [
+      83,
+      82,
+      82,
+      81,
+      83,
+      83,
+      81,
+      82
+    ],
+    "classificationMedianMs": 82.0
+  }
+}

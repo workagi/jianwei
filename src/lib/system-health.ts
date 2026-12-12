@@ -25,9 +25,9 @@ export type WorkerHealthSummary = {
  * present, ignore legacy random `worker:<id>` rows from older deployments;
  * otherwise retain every explicitly configured replica for aggregation.
  */
-export function selectWorkerHeartbeats(
-  records: WorkerHeartbeatRecord[],
-): WorkerHeartbeat[] {
+export function selectWorkerHeartbeats<T extends WorkerHeartbeatRecord>(
+  records: T[],
+): T[] {
   const defaultHeartbeat = records.find((record) => record.service === "worker");
   return defaultHeartbeat ? [defaultHeartbeat] : records;
 }

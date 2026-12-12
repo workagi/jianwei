@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const queries = vi.hoisted(() => vi.fn(() => Promise.reject(new Error("database unavailable"))));
 vi.mock("@/db/queries", async importOriginal => ({
   ...await importOriginal<typeof import("@/db/queries")>(),
-  getReaderItems: queries, getReaderEventIds: queries, countItems: queries,
+  getReaderItems: queries, getReaderCandidates: queries, getReaderEventIds: queries, countItems: queries,
 }));
 import { loadReaderFeed } from "@/lib/reader-data";
 

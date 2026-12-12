@@ -2,9 +2,10 @@ import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { monitors } from "@/db/schema";
 import { abortableDelay } from "@/lib/abort-signal";
+import { createStructuredLogger } from "@/lib/structured-log";
+import { SOURCE_PROVIDER_ROUTES, type SourceProviderId } from "@/sources/ids";
 
 type MonitorRow = typeof monitors.$inferSelect;
-import { createStructuredLogger } from "@/lib/structured-log";
 
 const WORKER_ID =
   process.env.WORKER_ID?.trim() ||
@@ -45,13 +46,44 @@ export type ClaimedMonitor = {
   leaseUntil: Date | null;
 };
 
+const providerId = sql<SourceProviderId>`case ${sql.join(SOURCE_PROVIDER_ROUTES.map(route => {
+  const platform = eq(monitors.platform, route.platform);
+  const match = "field" in route
+    ? and(platform, sql`${monitors.config} ->> ${route.field}::text = ${route.value}`)
+    : platform;
+  return sql`when ${match} then ${route.id}::text`;
+}), sql` `)} end`;
+
+function dueAt(now: Date) {
+  return and(
+    eq(monitors.enabled, true),
+    lte(monitors.nextRunAt, now),
+    or(isNull(monitors.leaseUntil), lte(monitors.leaseUntil, now)),
+  );
+}
+
+/** Rank all due providers before applying the poll limit. Fetch configs and cursors only on claim. */
+export function listDueMonitors(now = new Date()) {
+  const due = db.select({
+    id: monitors.id,
+    platform: monitors.platform,
+    providerId: providerId.as("provider_id"),
+    nextRunAt: monitors.nextRunAt,
+  }).from(monitors).where(dueAt(now)).as("due");
+  return db.select().from(due).orderBy(
+    sql`row_number() over (partition by ${due.providerId} order by ${due.nextRunAt}, ${due.id})`,
+    due.nextRunAt,
+    due.id,
+  ).limit(100);
+}
+
 /**
  * Atomically claim a due monitor. Uses UPDATE … RETURNING with a WHERE
  * clause that filters on lease expiry, so two workers can never claim the
  * same monitor. Returns null if the claim was lost to another worker.
  */
 export async function claimMonitor(
-  monitor: MonitorRow,
+  monitor: Pick<MonitorRow, "id" | "platform" | "nextRunAt"> & { providerId: SourceProviderId },
   now = new Date(),
 ): Promise<ClaimedMonitor | null> {
   const [claimed] = await db
@@ -64,9 +96,9 @@ export async function claimMonitor(
     .where(
       and(
         eq(monitors.id, monitor.id),
-        eq(monitors.enabled, true),
-        lte(monitors.nextRunAt, now),
-        or(isNull(monitors.leaseUntil), lte(monitors.leaseUntil, now)),
+        dueAt(now),
+        // An admin may have changed the provider while this candidate waited for a slot.
+        eq(providerId, monitor.providerId),
       ),
     )
     .returning({

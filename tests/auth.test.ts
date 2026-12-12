@@ -27,15 +27,16 @@ const TOKEN = "unit-test-api-token-123";
 const PASSWORD = "unit-test-admin-password";
 
 beforeEach(() => {
+  // Keep local admin settings out of the default-account and fallback tests.
+  for (const key of ["ADMIN_API_TOKEN", "ADMIN_USERNAME", "ADMIN_PASSWORD", "ADMIN_SESSION_SECRET"]) {
+    vi.stubEnv(key, undefined);
+  }
   dbMocks.loadApiCredentials.mockResolvedValue([]);
   dbMocks.saveApiCredentials.mockResolvedValue(undefined);
 });
 
 afterEach(() => {
-  delete process.env.ADMIN_API_TOKEN;
-  delete process.env.ADMIN_USERNAME;
-  delete process.env.ADMIN_PASSWORD;
-  delete process.env.ADMIN_SESSION_SECRET;
+  vi.unstubAllEnvs();
   vi.clearAllMocks();
 });
 

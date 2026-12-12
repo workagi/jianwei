@@ -70,6 +70,18 @@ describe("content router outcomes", () => {
     expect(result.retentionReason).toBe("");
   });
 
+  it("only fills missing model fields and keeps the partial status", () => {
+    const tagsOnly = buildContentRouteOutcome(item(), {
+      status: "success", summary: "介绍了工具的操作方法。", topicTags: ["模型给出的标签"],
+    });
+    expect(tagsOnly).toMatchObject({ status: "partial", contentType: "product_update", topicTags: ["模型给出的标签"] });
+    const typeOnly = buildContentRouteOutcome(item(), {
+      status: "success", summary: "给出独立判断。", contentType: "opinion", topicTags: ["#1"],
+    });
+    expect(typeOnly).toMatchObject({ status: "partial", contentType: "opinion" });
+    expect(typeOnly.topicTags).toContain("OpenAI");
+  });
+
   it("requires a Chinese display translation for X before marking analysis complete", () => {
     const xItem = {
       ...item(),

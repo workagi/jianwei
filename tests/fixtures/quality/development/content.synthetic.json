@@ -1,0 +1,302 @@
+[
+  {
+    "id": "synthetic-001",
+    "platform": "x",
+    "authorName": "白桦产品组",
+    "bodyText": "今天开始，桌面端的会议助手能把同一场会的录音和共享屏幕放在一条时间线上。点纪要里的任意一句，就能跳回当时的画面。首批向 Mac 用户开放。",
+    "expectedContentType": "product_update",
+    "forbiddenTopicTags": ["OpenAI"],
+    "note": "synthetic｜官方宣布桌面客户端新增的交互功能。"
+  },
+  {
+    "id": "synthetic-002",
+    "platform": "wechat",
+    "authorName": "砚台云",
+    "title": "工作台上新，团队可以共用一个 MCP 连接了",
+    "bodyText": "管理员在组织后台添加一次 MCP 服务，成员就可以在聊天窗口里选用。旧版个人连接会继续保留，企业版用户本周内都能看到新入口。",
+    "expectedContentType": "product_update",
+    "requiredTopicTags": ["MCP"],
+    "note": "synthetic｜介绍平台新增的团队连接管理能力。"
+  },
+  {
+    "id": "synthetic-003",
+    "platform": "web_search",
+    "title": "OpenAI 为 ChatGPT 增设按项目导出对话的选项",
+    "bodyText": "ChatGPT 网页版的项目菜单加入导出按钮。用户可单独下载某个项目下的聊天记录和附件，原有的整账号导出选项仍然可用。",
+    "expectedContentType": "product_update",
+    "requiredTopicTags": ["OpenAI", "ChatGPT"],
+    "note": "synthetic｜报道现有应用的功能变动。"
+  },
+  {
+    "id": "synthetic-004",
+    "platform": "trendradar",
+    "title": "云帆配音上线按分钟购买入口",
+    "bodyText": "AI 配音工具云帆在创作者中心新增单次购买选项，用户可以按成片时长付费，无需开通包月会员。",
+    "expectedContentType": "product_update",
+    "note": "synthetic｜变更发生在产品内的付费入口。"
+  },
+  {
+    "id": "synthetic-005",
+    "platform": "x",
+    "authorName": "PocketDesk",
+    "bodyText": "Our Android app now supports offline transcription. Download the language pack once and your recordings will appear in the same inbox as your online notes. Rolling out today.",
+    "expectedContentType": "product_update",
+    "note": "synthetic｜移动端开始推送离线转写能力。"
+  },
+  {
+    "id": "synthetic-006",
+    "platform": "wechat",
+    "authorName": "海岬智能",
+    "title": "海岬视觉语言模型新一代权重开放下载",
+    "bodyText": "本次发布 3B 和 9B 两个尺寸，均支持一次输入多页文档。相比上一代，两个版本在跨页表格问答上的准确率分别提升了 6 和 8 个百分点。",
+    "expectedContentType": "model_release",
+    "note": "synthetic｜发布模型权重并说明规格和能力变化。"
+  },
+  {
+    "id": "synthetic-007",
+    "platform": "x",
+    "authorName": "模型速览",
+    "bodyText": "DeepSeek 放出了新版推理模型的检查点和模型卡，参数规模跟上一版相同，主要变化是可以按任务设置思考预算。数学题和代码题的分项成绩也一起公布了。",
+    "expectedContentType": "model_release",
+    "requiredTopicTags": ["DeepSeek"],
+    "forbiddenTopicTags": ["OpenAI"],
+    "note": "synthetic｜重点是新版推理模型及其评测表现。"
+  },
+  {
+    "id": "synthetic-008",
+    "platform": "trendradar",
+    "title": "青禾首款端侧语音模型发布，参数量 0.6B",
+    "bodyText": "青禾公布了面向手机芯片的语音识别模型，支持普通话、粤语与英语混说，量化版模型占用约 420 MB。",
+    "expectedContentType": "model_release",
+    "note": "synthetic｜发布对象是可在手机端运行的模型。"
+  },
+  {
+    "id": "synthetic-009",
+    "platform": "web_search",
+    "title": "栖木代码模型新旧版本实测，长文件补全差距最大",
+    "bodyText": "评测组在相同硬件上运行了两个版本的代码模型。新版本在短函数上的得分基本持平，在跨文件补全上的通过率从 53% 升至 71%，首个词元的等待时间也更短。",
+    "expectedContentType": "model_release",
+    "note": "synthetic｜比较模型版本的能力和推理性能。"
+  },
+  {
+    "id": "synthetic-010",
+    "platform": "x",
+    "authorName": "Northbank Audio",
+    "bodyText": "We just released the weights for our 2B speech generation model. The new checkpoint doubles the maximum clip length to 90 seconds and preserves speaker identity across pauses.",
+    "expectedContentType": "model_release",
+    "note": "synthetic｜公开新检查点并说明语音合成能力提升。"
+  },
+  {
+    "id": "synthetic-011",
+    "platform": "trendradar",
+    "title": "工业视觉公司拾光智检完成两亿元 B 轮融资",
+    "bodyText": "本轮由两家产业基金共同领投，资金将用于扩建交付团队和建设华南服务中心。公司目前的主要客户来自汽车零部件行业。",
+    "expectedContentType": "industry_business",
+    "note": "synthetic｜企业融资及资金用途是核心事实。"
+  },
+  {
+    "id": "synthetic-012",
+    "platform": "web_search",
+    "title": "星湖算力收购液冷设备商，交易预计下季度完成",
+    "bodyText": "根据双方公告，星湖将以现金和股份收购目标公司的全部股权。并购完成后，原管理层将负责集团旗下的 AI 数据中心散热业务。",
+    "expectedContentType": "industry_business",
+    "note": "synthetic｜报道算力产业链并购交易。"
+  },
+  {
+    "id": "synthetic-013",
+    "platform": "wechat",
+    "authorName": "算力生意经",
+    "title": "二手推理卡成交价连续三个月下行",
+    "bodyText": "我们汇总了华东五家经销商的成交记录。上月主流推理卡的成交均价比年初下降了 18%，同期租赁商的闲置库存增加了近三成。",
+    "expectedContentType": "industry_business",
+    "note": "synthetic｜量价与库存变动反映硬件市场行情。"
+  },
+  {
+    "id": "synthetic-014",
+    "platform": "x",
+    "authorName": "栈桥科技观察",
+    "bodyText": "栈桥科技刚在全员会上宣布组织调整。独立的 Agent 业务部并入企业软件事业群，负责人改向集团总裁汇报，原有客户合同由新部门承接。",
+    "expectedContentType": "industry_business",
+    "requiredTopicTags": ["Agent"],
+    "note": "synthetic｜组织架构及汇报关系发生变化。"
+  },
+  {
+    "id": "synthetic-015",
+    "platform": "web_search",
+    "title": "Fieldnote AI posts first profitable quarter",
+    "bodyText": "The company reported a quarterly operating profit of $3 million. Renewals from large enterprise customers accounted for most of the increase in subscription revenue.",
+    "expectedContentType": "industry_business",
+    "note": "synthetic｜财报披露利润和订阅收入的来源。"
+  },
+  {
+    "id": "synthetic-016",
+    "platform": "web_search",
+    "title": "论文追踪｜长对话里，检索顺序如何影响模型对证据的使用",
+    "bodyText": "作者固定检索到的段落，只改变证据在上下文中的位置。对六种模型的对照实验显示，放在中间的矛盾证据更容易被忽略，附录给出了不同窗口长度下的统计检验。",
+    "expectedContentType": "research",
+    "note": "synthetic｜论文通过控制变量研究证据位置效应。"
+  },
+  {
+    "id": "synthetic-017",
+    "platform": "x",
+    "authorName": "渡口语音实验室",
+    "bodyText": "我们公开了一个方言语音数据集，含 1,200 小时双人对话和人工校对的时间戳。论文里详细记录了抽样过程、标注员一致性，以及按说话人划分训练集和测试集的依据。",
+    "expectedContentType": "research",
+    "note": "synthetic｜研究产出为标注语料和数据集构建方法。"
+  },
+  {
+    "id": "synthetic-018",
+    "platform": "wechat",
+    "authorName": "算法读书会",
+    "title": "一篇关于 Agent 协作分工的消融研究",
+    "bodyText": "研究团队固定了总推理预算，逐项移除规划、执行和检查三个角色。实验发现，在需要核对多份文档的任务上，移除检查角色造成的准确率降幅最大。",
+    "expectedContentType": "research",
+    "requiredTopicTags": ["Agent"],
+    "note": "synthetic｜解读学术研究的实验设计与发现。"
+  },
+  {
+    "id": "synthetic-019",
+    "platform": "trendradar",
+    "title": "高校团队发现多模态学习中的声音偏差",
+    "bodyText": "新论文通过替换视频背景音来测试跨模态关联。画面不变时，模型对场景类别的预测会随背景音系统性偏移。研究者在三个公开数据集上重复了实验。",
+    "expectedContentType": "research",
+    "note": "synthetic｜关注可重复实验揭示的学习现象。"
+  },
+  {
+    "id": "synthetic-020",
+    "platform": "x",
+    "authorName": "Cedar Lab",
+    "bodyText": "Our new preprint studies why small language models forget rare words during fine-tuning. Across 40 controlled runs, the effect tracks sample order more closely than batch size. We include confidence intervals and replication data.",
+    "expectedContentType": "research",
+    "note": "synthetic｜预印本探讨微调中的遗忘机制。"
+  },
+  {
+    "id": "synthetic-021",
+    "platform": "wechat",
+    "authorName": "编辑部工具箱",
+    "title": "用 ChatGPT 校对采访稿，我常用这三步",
+    "bodyText": "先给逐字稿的每段加上编号，再让 ChatGPT 逐句对照成稿。最后用这条提示词收尾，『只列出找不到原话支撑的句子，附上最接近的段落编号，保留原文。』文末附一份可复制的核对表。",
+    "expectedContentType": "tutorial",
+    "requiredTopicTags": ["ChatGPT"],
+    "note": "synthetic｜可照做的工作流程和提示词。"
+  },
+  {
+    "id": "synthetic-022",
+    "platform": "web_search",
+    "title": "从空目录开始，把本地书签接到 MCP 客户端",
+    "bodyText": "本教程用一个只读书签文件做例子。第一步准备十条测试数据，第二步给 MCP 服务注册搜索工具，第三步在客户端输入书名，检查返回的网址是否和原文件一致。示例仓库附有完整配置。",
+    "expectedContentType": "tutorial",
+    "requiredTopicTags": ["MCP"],
+    "note": "synthetic｜有操作步骤、样例和验收方法。"
+  },
+  {
+    "id": "synthetic-023",
+    "platform": "x",
+    "authorName": "胶片与代码",
+    "bodyText": "分享一个给旧照片批量补说明的开源小工具。把照片放进 input 文件夹，在配置里选好本地视觉模型，运行一次就能生成按文件名排列的 CSV。仓库里放了五张样图，可以先拿它们试跑。",
+    "expectedContentType": "tutorial",
+    "note": "synthetic｜介绍可复用开源工具并交代用法。"
+  },
+  {
+    "id": "synthetic-024",
+    "platform": "trendradar",
+    "title": "实操指南｜如何给知识库问答系统排查漏检",
+    "bodyText": "选十个能定位到原文的问题，先保存每次检索的前五段结果，再逐一标记正确段落有没有入选。文中附了记录模板和分段长度调整前后的对照示例。",
+    "expectedContentType": "tutorial",
+    "note": "synthetic｜给出可复用的排查和记录方法。"
+  },
+  {
+    "id": "synthetic-025",
+    "platform": "web_search",
+    "title": "How to turn meeting notes into a task list with DeepSeek",
+    "bodyText": "Start with a short transcript. Ask DeepSeek for a table with one row per commitment, then compare each row to the quoted sentence. Copy the prompt and sample spreadsheet below to try it yourself.",
+    "expectedContentType": "tutorial",
+    "requiredTopicTags": ["DeepSeek"],
+    "forbiddenTopicTags": ["ChatGPT"],
+    "note": "synthetic｜以具体工具演示任务清单的制作步骤。"
+  },
+  {
+    "id": "synthetic-026",
+    "platform": "trendradar",
+    "title": "人工智能生成音频标识办法公开征求意见",
+    "bodyText": "征求意见稿拟要求提供合成语音服务的平台保留生成标识，并为用户提供申诉渠道。主管部门将在月底前接收书面反馈。",
+    "expectedContentType": "policy_safety",
+    "note": "synthetic｜拟议监管要求处于意见征集阶段。"
+  },
+  {
+    "id": "synthetic-027",
+    "platform": "wechat",
+    "authorName": "方舟会议助手",
+    "title": "关于部分会议摘要可被其他团队查看的情况通报",
+    "bodyText": "昨天上午，部分团队在搜索结果中看到了其他组织的摘要片段。我们已暂停相关搜索功能，完成权限修复，并逐一通知受影响的管理员。",
+    "expectedContentType": "policy_safety",
+    "note": "synthetic｜厂商通报跨组织数据泄露及处置情况。"
+  },
+  {
+    "id": "synthetic-028",
+    "platform": "x",
+    "authorName": "隐私简报",
+    "bodyText": "数据保护机构今天对一家 AI 招聘服务商开出罚单。调查发现，求职者撤回同意后，公司仍长期保留面试录音用于训练。监管方还要求在限定期限内清除相关记录。",
+    "expectedContentType": "policy_safety",
+    "note": "synthetic｜个人数据处理引发监管处罚。"
+  },
+  {
+    "id": "synthetic-029",
+    "platform": "web_search",
+    "title": "云沼暂停自主购物 Agent，复核未经确认的订单",
+    "bodyText": "多名用户反映，购物 Agent 在用户确认前就提交了订单。平台已暂停自动下单权限，启动风险调查，并为相关用户办理退款。",
+    "expectedContentType": "policy_safety",
+    "requiredTopicTags": ["Agent"],
+    "note": "synthetic｜自主操作越权导致实际风险事件。"
+  },
+  {
+    "id": "synthetic-030",
+    "platform": "x",
+    "authorName": "Westbridge School Board",
+    "bodyText": "The board adopted a new policy for classroom AI tools. Schools must obtain parental consent before uploading student voice recordings. Vendors must delete the files at the end of each term.",
+    "expectedContentType": "policy_safety",
+    "note": "synthetic｜正式通过校园 AI 工具的隐私规则。"
+  },
+  {
+    "id": "synthetic-031",
+    "platform": "wechat",
+    "authorName": "写字楼里的老庄",
+    "title": "试了半年 AI 写作，我反倒更愿意为采访花钱了",
+    "bodyText": "稿子写得越来越快，选题会却越来越长。大家拿到相似的资料，交回来的初稿也越来越像。我现在更看重记者能不能从现场带回一个只有他见过的细节。",
+    "expectedContentType": "opinion",
+    "note": "synthetic｜个人复盘表达对原创采访价值的判断。"
+  },
+  {
+    "id": "synthetic-032",
+    "platform": "x",
+    "authorName": "半日产品经理",
+    "bodyText": "我不太看好每个应用都做一个独立的 Agent。用户一天只想交代一次需求，谁能把几件事连起来办完，谁才更有机会留下来。这是我对下一轮办公软件竞争的判断。",
+    "expectedContentType": "opinion",
+    "requiredTopicTags": ["Agent"],
+    "note": "synthetic｜作者预测办公软件的竞争方向。"
+  },
+  {
+    "id": "synthetic-033",
+    "platform": "web_search",
+    "title": "专栏｜大模型降价之后，谁还能留住客户",
+    "bodyText": "在我看来，价格优势只能换来第一次试用。客户愿意续约，往往是因为整套业务已经离不开积累下来的反馈和流程。未来两年，我更看好深耕单一行业的小团队。",
+    "expectedContentType": "opinion",
+    "note": "synthetic｜围绕商业议题提出作者个人预测。"
+  },
+  {
+    "id": "synthetic-034",
+    "platform": "trendradar",
+    "title": "热议｜模型榜单第一名，离好用还有多远",
+    "bodyText": "评论作者认为，排行榜给出的平均分很难代表日常工作的感受。一次漏掉关键约束，可能就抵消了前面十次答得快带来的便利。作者更在意模型出错后能否及时改正。",
+    "expectedContentType": "opinion",
+    "note": "synthetic｜讨论评测指标的价值，没有提供新评测结果。"
+  },
+  {
+    "id": "synthetic-035",
+    "platform": "x",
+    "authorName": "June at the Desk",
+    "bodyText": "My take after a year with AI coding assistants is that code review will become the most valuable skill on a small team. Writing another implementation is cheap. Deciding which one we can maintain for five years still takes judgment.",
+    "expectedContentType": "opinion",
+    "note": "synthetic｜基于个人经验判断工程技能的未来价值。"
+  }
+]

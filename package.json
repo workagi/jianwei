@@ -27,6 +27,7 @@
     "db:seed": "tsx src/db/seed.ts",
     "content:cleanup": "tsx scripts/cleanup-content-quality.ts",
     "content:evaluate": "tsx scripts/evaluate-content-rules.ts",
+    "reader:benchmark": "tsx scripts/benchmark-reader.ts",
     "event:evaluate": "tsx scripts/evaluate-event-pairs.ts",
     "audit:open-source": "node scripts/open-source-audit.mjs",
     "build:worker": "esbuild src/worker/index.ts --bundle --platform=node --target=node22 --outfile=dist/worker/index.js --external:better-sqlite3 --external:oracledb --external:mysql2 --external:pg-native --external:mock-aws-s3 --external:aws-sdk --external:nock --external:tedious",
@@ -39,13 +40,11 @@
   "dependencies": {
     "drizzle-orm": "^0.45.2",
     "lucide-react": "^1.23.0",
-    "next": "16.3.6",
-    "pg-boss": "^12.25.1",
+    "next": "16.4.5",
     "postgres": "^3.4.9",
     "react": "19.2.4",
     "react-dom": "19.2.4",
-    "sanitize-html": "^2.17.7",
-    "zod": "^4.4.3"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@playwright/test": "^1.61.1",
@@ -53,14 +52,13 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "@types/sanitize-html": "^2.16.1",
     "drizzle-kit": "^0.31.10",
     "esbuild": "0.28.1",
     "eslint": "^9",
-    "eslint-config-next": "16.3.6",
+    "eslint-config-next": "16.4.5",
     "tailwindcss": "^4",
     "tsx": "^4.23.0",
     "typescript": "^5",
-    "vitest": "^4.1.11"
+    "vitest": "^4.1.12"
   }
 }

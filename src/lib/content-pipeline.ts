@@ -1,5 +1,5 @@
 import type { PlatformType } from "@/connectors/types";
-import { getContentPipelineStats } from "@/db/queries";
+import { getContentPipelineStats, getReaderPipelineSummary } from "@/db/queries";
 import { createStructuredLogger } from "@/lib/structured-log";
 
 const pipelineLog = createStructuredLogger({ service: "content-pipeline" });
@@ -264,6 +264,15 @@ export function buildContentPipelineView(
     platforms,
     attention,
   };
+}
+
+export async function loadReaderPipelineSummary() {
+  if (!process.env.DATABASE_URL) return;
+  try {
+    return await getReaderPipelineSummary();
+  } catch (error) {
+    pipelineLog.warn("pipeline.reader_summary.failed", { error });
+  }
 }
 
 export async function loadContentPipelineView(): Promise<ContentPipelineView> {

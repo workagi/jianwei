@@ -3,8 +3,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { items, monitors, sourceItems, itemMatches, monitorMatchObservations, contentEvents, eventItems, eventDevelopments, bookmarks, runtimeHealth, collectionRuns, modelAttempts, modelReceipts } from "@/db/schema";
-import { getContentPipelineStats, getItems, getReaderItems } from "@/db/queries";
+import { countItems, getContentPipelineStats, getItems, getReaderCandidates, getReaderEventCandidates, getReaderEventIds, getReaderItems, getReaderPipelineSummary } from "@/db/queries";
 import { loadReaderFeed, mapRow } from "@/lib/reader-data";
+import { updateEventReaderState } from "@/lib/event-reader";
 import { loadContentPipelineView } from "@/lib/content-pipeline";
 import { groupPersistedEvents } from "@/lib/content-clustering";
 import { encodeXQuotedPost } from "@/connectors/types";
@@ -59,10 +60,72 @@ suite("reader resource contracts", () => {
     expect(stats.queue).toMatchObject({ pending: 1, unqueued: 4, processed24h: 1 });
     expect(new Date(stats.queue.oldestPendingAt!).getTime()).toBe(observedAt.getTime());
     expect(stats.platforms.filter(row => row.analysisPending === 1)).toHaveLength(2);
+    expect(await getReaderPipelineSummary()).toEqual({
+      total: 6, analysisPending: 1, analysisUnqueued: 4, analysisFailed: 0, projectionPending: 3,
+    });
     const view = await loadContentPipelineView();
     expect(view.analysisPending).toBe(1);
     expect(view.analysisUnqueued).toBe(4);
     expect(view.analysisProcessed24h).toBe(1);
+  });
+
+  it("selects the best qualifying observation and hydrates only its platform, including unprojected originals", async () => {
+    const wechat = await task(), web = await task("web_search");
+    const shared = await document(wechat.id, { informationValueScore: 45 });
+    await db.update(itemMatches).set({ relevanceScore: 61 }).where(eq(itemMatches.itemId, shared.id));
+    const [observation] = await db.insert(sourceItems).values({ itemId: shared.id, platform: "web_search",
+      sourceProvider: "web_brave", authorName: "搜索来源", upstreamId: randomUUID(), sourceUrl: shared.canonicalUrl }).returning();
+    await db.insert(itemMatches).values({ itemId: shared.id, sourceItemId: observation.id, monitorId: web.id,
+      retentionStatus: "kept", relevanceScore: 99 });
+    await db.insert(bookmarks).values({ itemId: shared.id });
+    const filter = { monitorIds: [wechat.id, web.id], mode: "featured" as const };
+    const feed = await loadReaderFeed(filter);
+    expect(feed.items).toHaveLength(1);
+    expect(feed.items[0]).toMatchObject({ id: shared.id, platform: "web_search", score: 99,
+      source: "搜索来源", bookmarked: true, eventId: undefined });
+    expect(feed.items[0].match).toContain("搜索任务");
+    expect(feed.items[0].match).not.toContain("订阅公众号");
+    expect(feed.topItems).toEqual(feed.items);
+    expect((await loadReaderFeed({ ...filter, platform: "wechat" })).items[0]).toMatchObject({ platform: "wechat", score: 61 });
+    expect((await loadReaderFeed({ mode: "featured" })).items).toHaveLength(0);
+  });
+
+  it("keeps the author and platform from the highest-scoring match in combined event views", async () => {
+    const wechat = await task(), web = await task("web_search");
+    const shared = await document(wechat.id);
+    const [source] = await db.insert(sourceItems).values({ itemId: shared.id, platform: "web_search",
+      sourceProvider: "web_brave", authorName: "文档站", upstreamId: randomUUID(), sourceUrl: shared.canonicalUrl }).returning();
+    await db.insert(itemMatches).values({ itemId: shared.id, sourceItemId: source.id, monitorId: web.id,
+      retentionStatus: "kept", relevanceScore: 98 });
+    const [event] = await db.insert(contentEvents).values({ title: "同稿多源", ruleVersion: "resource-test",
+      revision: 1, activityAt: new Date() }).returning();
+    events.push(event.id);
+    await db.insert(eventItems).values({ itemId: shared.id, eventId: event.id, sourceRevision: 1 });
+    const filter = { monitorIds: [wechat.id, web.id], mode: "changes" as const };
+    expect((await loadReaderFeed(filter)).items[0]).toMatchObject({
+      id: shared.id, score: 98, platform: "web_search", source: "文档站",
+    });
+    expect((await loadReaderFeed({ ...filter, platform: "wechat" })).items[0]).toMatchObject({
+      id: shared.id, score: 85, platform: "wechat", source: "资源回归",
+    });
+  });
+
+  it("keeps a usable X observation when a higher score has an unusable headline", async () => {
+    const x = await task("x"), web = await task("web_search");
+    const shared = await document(x.id, { platform: "x", title: "AI", bodyText: "独立开发者可以通过接口调用这项新功能。",
+      contentHtml: encodeXQuotedPost({ text: "被引用的原始说明", authorName: "引用来源" }) });
+    const [observation] = await db.insert(sourceItems).values({ itemId: shared.id, platform: "web_search", sourceProvider: "web_brave",
+      upstreamId: randomUUID(), sourceUrl: shared.canonicalUrl }).returning();
+    await db.insert(itemMatches).values({ itemId: shared.id, sourceItemId: observation.id, monitorId: web.id,
+      retentionStatus: "kept", relevanceScore: 99 });
+    const filter = { monitorIds: [x.id, web.id] };
+    const [candidate] = await getReaderCandidates({ ...filter, platform: "x", featuredOnly: true }, 1);
+    expect(candidate.contentHtml).toBeNull();
+    expect(candidate).not.toHaveProperty("bookmarked");
+    expect(candidate).not.toHaveProperty("matchReason");
+    const feed = await loadReaderFeed({ ...filter, mode: "featured" });
+    expect(feed.items).toHaveLength(1);
+    expect(feed.items[0]).toMatchObject({ id: shared.id, score: 85, platform: "x", quote: { text: "被引用的原始说明" } });
   });
 
   it("hydrates the chosen card and preserves preferred originals, related sources, quotes and bookmarks", async () => {
@@ -119,6 +182,46 @@ suite("reader resource contracts", () => {
     expect(mapRow(light)).toEqual(mapRow(full));
   });
 
+  it("applies the same follow, read, search and time filters before and after seeking through event members", async () => {
+    const monitor = await task();
+    const since = new Date("2026-01-01T00:00:00Z");
+    const old = new Date(since.getTime() - 1000);
+    const [undated, updated, inactive, read, unfollowed] = await db.insert(contentEvents).values(
+      [null, since, old, since, since].map(activityAt => ({
+        title: "筛选验证", ruleVersion: "resource-test", revision: 2, activityAt,
+      })),
+    ).returning();
+    events.push(undated.id, updated.id, inactive.id, read.id, unfollowed.id);
+    for (const event of [undated, updated, inactive, read]) {
+      await updateEventReaderState(event.id, { followed: true, readRevision: event.id === read.id ? 2 : 1 });
+    }
+    async function add(eventId: string, publishedAt: Date, suffix = "尾部证据") {
+      const row = await document(monitor.id, { publishedAt, bodyText: "说明。".repeat(200) + suffix });
+      await db.insert(eventItems).values({ itemId: row.id, eventId, sourceRevision: 1 });
+      return row.id;
+    }
+    // Null activity dates fall back to publication. A real activity date takes
+    // priority in both directions, even if an old article was just corrected.
+    const eligible = [await add(undated.id, since), await add(updated.id, old)].sort();
+    await add(undated.id, old);
+    await add(updated.id, since, "无关内容");
+    for (const event of [inactive, read, unfollowed]) await add(event.id, since);
+    const filter = { monitorId: monitor.id, platform: "wechat" as const, search: "尾部证据", since,
+      changesOnly: true, followedOnly: true };
+    const eventIds = (await getReaderEventIds(filter, 100, 0)).map(row => row.id);
+    expect(eventIds.sort()).toEqual([undated.id, updated.id].sort());
+    const scoped = { ...filter, eventIds };
+    const [first] = await getReaderEventCandidates(scoped, 1);
+    const remaining = await getReaderEventCandidates(scoped, 200, first.id);
+    expect([first, ...remaining].map(row => row.id)).toEqual(eligible);
+    expect((await getReaderItems(scoped)).map(row => row.id).sort()).toEqual(eligible);
+    expect(await countItems(scoped)).toBe(eligible.length);
+    // Follow state can change between selecting a page and fetching its cards.
+    await updateEventReaderState(undated.id, { followed: false });
+    expect((await getReaderEventCandidates(scoped, 200)).map(row => row.eventId)).toEqual([updated.id]);
+    expect(await countItems(scoped)).toBe(1);
+  });
+
   it("pages event identities despite more than 5000 duplicate materials in the newest event", async () => {
     const monitor = await task("web_search");
     const old = await document(monitor.id, { platform: "web_search" });
@@ -139,14 +242,23 @@ suite("reader resource contracts", () => {
       select item_id, ${monitor.id}::uuid, id, 'kept' from source_items where ${inArray(sourceItems.itemId, ids)}`);
     await db.execute(sql`insert into event_items (item_id, event_id, source_revision)
       select id, ${newer.id}::uuid, 1 from items where ${inArray(items.id, ids)}`);
+    const lastMember = [...ids].sort().at(-1)!;
+    await db.update(itemMatches).set({ relevanceScore: 99 }).where(eq(itemMatches.itemId, lastMember));
     await db.execute(sql`analyze items`);
     await db.execute(sql`analyze source_items`);
     await db.execute(sql`analyze item_matches`);
     const feed = await loadReaderFeed({ mode: "changes", monitorId: monitor.id });
     expect(feed.usingDemo).toBe(false);
     expect(feed.items.map(item => item.eventId)).toEqual([newer.id, older.id]);
+    expect(feed.items[0]).toMatchObject({ id: lastMember, score: 99 });
     expect(feed.total).toBe(2);
     expect(feed.totalIsExact).toBe(true);
+    const filtered = await loadReaderFeed({ mode: "archive", monitorId: monitor.id, platform: "web_search", topic: "Agent" });
+    expect(filtered.items).toHaveLength(50);
+    expect(filtered.total).toBe(5000);
+    expect(filtered.totalIsExact).toBe(false);
+    const secondPage = await loadReaderFeed({ mode: "archive", monitorId: monitor.id, platform: "web_search", topic: "Agent", page: 2 });
+    expect(new Set([...filtered.items, ...secondPage.items].map(item => item.id)).size).toBe(100);
   }, 30000);
 
   it("does not initialize or contact unselected collectors in a fresh core deployment", async () => {

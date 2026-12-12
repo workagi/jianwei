@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { groupPersistedEvents, isLikelySameEvent } from "@/lib/content-clustering";
-import { planEventAssignments, type EventCandidate } from "@/lib/event-projection";
+import { planEventAssignments, type EventCandidate } from "@/lib/event-assignment";
 
 function item(id: string, source: string, title: string, eventId?: string): EventCandidate {
   return { id, source, title, eventId, platform: "web_search", excerpt: "一个事件的完整摘要内容", tags: ["OpenAI", "模型"], score: 80, whyKept: "OpenAI 发布了提供明确变化的新模型版本", date: "2026-10-02T09:00:00Z" };

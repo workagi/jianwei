@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
-import { conflictingEventIdentity, eventTitleSimilarity, MAX_EVENT_DISTANCE_MS, type ClusterableReaderItem } from "./content-clustering";
+import { eventTitleSimilarity, MAX_EVENT_DISTANCE_MS, type ClusterableReaderItem } from "./content-clustering";
+import { conflictingTitleEvidence, titleEvidence } from "./event-title";
 import { normalizeEventValue, sameEventOccurrence, sameEventSubject, type EventSignal } from "./event-signals";
 
-import { claimStage, STAGE_LABELS } from "./event-claims";
+import { claimStage, deniesRelease, STAGE_LABELS } from "./event-claims";
 export { claimStage } from "./event-claims";
 
 function availabilityDate(signal?: EventSignal | null): string | null {
@@ -24,13 +25,15 @@ export function canJoinEventStory(root: ClusterableReaderItem, incoming: Cluster
     const a = root.eventSignal, b = incoming.eventSignal;
     if (!sameEventSubject(a, b)) return false;
     if (availabilityDate(b)) return true;
-    if (a.action === b.action && a.stage === b.stage) return age <= MAX_EVENT_DISTANCE_MS && sameEventOccurrence(a, b);
+    if (a.action === b.action && a.stage === b.stage) return age <= MAX_EVENT_DISTANCE_MS && sameEventOccurrence(a, b)
+      && !conflictingTitleEvidence(titleEvidence(root), titleEvidence(incoming));
     return Boolean(a.version || (a.occurredOn && a.occurredOn === b.occurredOn));
   }
-  const a = claimStage(root.title), b = claimStage(incoming.title);
-  if (a === "unknown" || b === "unknown" || a === b || conflictingEventIdentity(root.title, incoming.title)) return false;
-  const versions = (s: string): string[] => s.normalize("NFKC").toLowerCase().match(/[a-z][a-z0-9-]*[ -]+v?\d+(?:\.\d+)+|[a-z][a-z0-9-]*-\d+(?:\.\d+)*/g) ?? [];
-  if (!versions(root.title).some(v => versions(incoming.title).includes(v))) return false;
+  const a = titleEvidence(root), b = titleEvidence(incoming);
+  if (a.stage === "unknown" || b.stage === "unknown" || a.stage === b.stage || conflictingTitleEvidence(a, b)) return false;
+  if (deniesRelease(root.title) || deniesRelease(incoming.title)) return false;
+  if (a.stage === "available" && b.stage === "announced") return false;
+  if (![...a.versions].some(v => b.versions.has(v))) return false;
   return eventTitleSimilarity(root.title, incoming.title) >= 0.58;
 }
 

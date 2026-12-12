@@ -1,5 +1,5 @@
-import type { PlatformType } from "@/connectors/types";
-import { deriveItemClassification, type ContentTypeId } from "@/lib/item-tags";
+import { z } from "zod";
+import { CONTENT_TYPE_FILTERS, deriveItemClassification, type ContentTypeId } from "@/lib/item-tags";
 import { passesTrendRadarReaderGate } from "@/lib/trendradar-interest-filter";
 
 /**
@@ -8,8 +8,8 @@ import { passesTrendRadarReaderGate } from "@/lib/trendradar-interest-filter";
  * that the rules are production-grade semantic classification. Raising it
  * requires improving the golden set and classifier together.
  */
-export const CONTENT_RULE_MIN_ACCURACY = 0.64;
-export const CONTENT_RULE_MIN_MACRO_F1 = 0.63;
+export const CONTENT_RULE_MIN_ACCURACY = 0.80;
+export const CONTENT_RULE_MIN_MACRO_F1 = 0.72;
 
 /**
  * Product-quality targets are deliberately separate from the regression
@@ -19,20 +19,39 @@ export const CONTENT_RULE_MIN_MACRO_F1 = 0.63;
 export const CONTENT_RULE_RELEASE_TARGET_ACCURACY = 0.8;
 export const CONTENT_RULE_RELEASE_TARGET_MACRO_F1 = 0.75;
 
-export interface ContentRuleEvaluationCase {
-  id: string;
-  platform: PlatformType;
-  authorName?: string | null;
-  authorHandle?: string | null;
-  title?: string | null;
-  bodyText: string;
-  expectedContentType?: ContentTypeId;
-  requiredTopicTags?: string[];
-  /** Legacy fixture name retained during the golden-set migration. */
-  expectedTopicTags?: string[];
-  forbiddenTopicTags?: string[];
-  expectedReaderVisible?: boolean;
-  note?: string;
+const tags = z.array(z.string().trim().min(1));
+const contentCase = z.strictObject({
+  id: z.string().trim().min(1),
+  platform: z.enum(["x", "wechat", "web_search", "trendradar"]),
+  authorName: z.string().nullish(),
+  authorHandle: z.string().nullish(),
+  title: z.string().nullish(),
+  bodyText: z.string(),
+  expectedContentType: z.enum(CONTENT_TYPE_FILTERS.map(type => type.id)).optional(),
+  requiredTopicTags: tags.optional(),
+  expectedTopicTags: tags.optional(), // Legacy alias.
+  forbiddenTopicTags: tags.optional(),
+  expectedReaderVisible: z.boolean().optional(),
+  note: z.string().optional(),
+  provenance: z.enum(["synthetic", "observed"]).optional(),
+});
+
+export type ContentRuleEvaluationCase = z.infer<typeof contentCase>;
+
+export function parseContentRuleCases(input: unknown): ContentRuleEvaluationCase[] {
+  const cases = z.array(contentCase).min(1).parse(input);
+  const ids = new Set<string>();
+  for (const row of cases) {
+    if (ids.has(row.id)) throw new Error("Duplicate content case id: " + row.id);
+    ids.add(row.id);
+    if (row.requiredTopicTags && row.expectedTopicTags) throw new Error("Ambiguous tag fields: " + row.id);
+    const topics = [...getRequiredTags(row), ...getForbiddenTags(row)];
+    if (new Set(topics).size !== topics.length) throw new Error("Duplicate or conflicting tag: " + row.id);
+    if (!topics.length && !row.expectedContentType && row.expectedReaderVisible === undefined) {
+      throw new Error("No assertions: " + row.id);
+    }
+  }
+  return cases;
 }
 
 export interface ContentRuleEvaluationFailure {
@@ -50,9 +69,9 @@ export interface ContentRuleEvaluationReport {
   assertionCount: number;
   passedAssertions: number;
   accuracy: number;
-  contentType: { assertions: number; passed: number; accuracy: number };
-  topicTags: { assertions: number; passed: number; accuracy: number };
-  readerGate: { assertions: number; passed: number; accuracy: number };
+  contentType: { assertions: number; passed: number; accuracy: number | null };
+  topicTags: { assertions: number; passed: number; accuracy: number | null };
+  readerGate: { assertions: number; passed: number; accuracy: number | null };
   /** Per-category precision / recall / F1 for content type classification. */
   perCategory: Record<string, { tp: number; fp: number; fn: number; precision: number; recall: number; f1: number }>;
   /** Overall macro-averaged F1 across all content types. */
@@ -61,7 +80,7 @@ export interface ContentRuleEvaluationReport {
 }
 
 function ratio(passed: number, total: number): number {
-  return total === 0 ? 1 : Number((passed / total).toFixed(4));
+  return total === 0 ? 0 : Number((passed / total).toFixed(4));
 }
 
 function getRequiredTags(c: ContentRuleEvaluationCase): string[] {
@@ -115,6 +134,8 @@ export function evaluateContentRules(cases: ContentRuleEvaluationCase[]): Conten
   let tagPassed = 0;
   let gateAssertions = 0;
   let gatePassed = 0;
+  const categoryMatrix: Record<string, { tp: number; fp: number; fn: number }> = {};
+  const category = (id: ContentTypeId) => categoryMatrix[id] ??= { tp: 0, fp: 0, fn: 0 };
 
   for (const testCase of cases) {
     const classification = deriveItemClassification({
@@ -126,16 +147,18 @@ export function evaluateContentRules(cases: ContentRuleEvaluationCase[]): Conten
       aiSummary: null,
     });
 
-    if (testCase.expectedContentType && (testCase.expectedContentType as string) !== "?") {
+    const expected = testCase.expectedContentType;
+    if (expected) {
       typeAssertions += 1;
-      if (classification.contentType === testCase.expectedContentType) typePassed += 1;
-      else failures.push({
-        id: testCase.id,
-        dimension: "content_type",
-        expected: testCase.expectedContentType,
-        actual: classification.contentType,
-        note: testCase.note,
-      });
+      if (classification.contentType === expected) {
+        typePassed += 1;
+        category(expected).tp += 1;
+      } else {
+        category(expected).fn += 1;
+        category(classification.contentType).fp += 1;
+        failures.push({ id: testCase.id, dimension: "content_type", expected,
+          actual: classification.contentType, note: testCase.note });
+      }
     }
 
     for (const tag of getRequiredTags(testCase)) {
@@ -179,35 +202,6 @@ export function evaluateContentRules(cases: ContentRuleEvaluationCase[]): Conten
     }
   }
 
-  // Per-category confusion matrix for content types
-  const categoryMatrix: Record<string, { tp: number; fp: number; fn: number }> = {};
-  for (const testCase of cases) {
-    if (!testCase.expectedContentType || (testCase.expectedContentType as string) === "?") continue;
-    const classification = deriveItemClassification({
-      platform: testCase.platform,
-      authorName: testCase.authorName ?? null,
-      authorHandle: testCase.authorHandle ?? null,
-      title: testCase.title ?? null,
-      bodyText: testCase.bodyText,
-      aiSummary: null,
-    });
-    const expected = testCase.expectedContentType;
-    const predicted = classification.contentType;
-
-    // True positive: predicted correctly
-    if (predicted === expected) {
-      if (!categoryMatrix[expected]) categoryMatrix[expected] = { tp: 0, fp: 0, fn: 0 };
-      categoryMatrix[expected].tp += 1;
-    } else {
-      // False negative for expected class
-      if (!categoryMatrix[expected]) categoryMatrix[expected] = { tp: 0, fp: 0, fn: 0 };
-      categoryMatrix[expected].fn += 1;
-      // False positive for predicted class
-      if (!categoryMatrix[predicted]) categoryMatrix[predicted] = { tp: 0, fp: 0, fn: 0 };
-      categoryMatrix[predicted].fp += 1;
-    }
-  }
-
   const perCategory: Record<string, { tp: number; fp: number; fn: number; precision: number; recall: number; f1: number }> = {};
   let totalF1 = 0;
   let categoryCount = 0;
@@ -242,9 +236,9 @@ export function evaluateContentRules(cases: ContentRuleEvaluationCase[]): Conten
     assertionCount,
     passedAssertions,
     accuracy: ratio(passedAssertions, assertionCount),
-    contentType: { assertions: typeAssertions, passed: typePassed, accuracy: ratio(typePassed, typeAssertions) },
-    topicTags: { assertions: tagAssertions, passed: tagPassed, accuracy: ratio(tagPassed, tagAssertions) },
-    readerGate: { assertions: gateAssertions, passed: gatePassed, accuracy: ratio(gatePassed, gateAssertions) },
+    contentType: { assertions: typeAssertions, passed: typePassed, accuracy: typeAssertions ? ratio(typePassed, typeAssertions) : null },
+    topicTags: { assertions: tagAssertions, passed: tagPassed, accuracy: tagAssertions ? ratio(tagPassed, tagAssertions) : null },
+    readerGate: { assertions: gateAssertions, passed: gatePassed, accuracy: gateAssertions ? ratio(gatePassed, gateAssertions) : null },
     perCategory,
     macroF1,
     failures,

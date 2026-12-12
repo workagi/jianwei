@@ -1,12 +1,12 @@
-import { and, desc, eq, isNull, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { automaticAnalysisCondition } from "@/db/analysis-queue";
+import { automaticAnalysisReadyCondition } from "@/db/analysis-queue";
 import { itemMatches, items, monitors } from "@/db/schema";
-import { loadApiCredentials } from "@/db/queries";
+import { refreshSummaryCredentials } from "./summary-credentials";
 import type { NormalizedItem } from "@/connectors/types";
 import { createRuntimeWeRssConnector } from "@/connectors/factory";
 import { isWithinFullTextCooldown } from "@/connectors/wechat/full-text-resolver";
-import { generateTitleTranslations, isSummaryEnabled, type SummaryRunStats } from "@/lib/summarizer";
+import { generateTitleTranslations, isSummaryActiveFor, isSummaryEnabled, type SummaryRunStats } from "@/lib/summarizer";
 import { CONTENT_ANALYSIS_VERSION, routeContentItems } from "@/lib/content-router";
 import { passesTrendRadarReaderGate } from "@/lib/trendradar-interest-filter";
 import { deriveMonitorRetention } from "@/lib/content-retention";
@@ -18,26 +18,6 @@ import {
   WORKER_ID_FOR_CLAIM,
   type DocumentAnalysisClaim,
 } from "@/ingestion/repositories";
-
-const SUMMARY_CREDENTIAL_KEYS = [
-  "SUMMARY_PROVIDER",
-  "SUMMARY_BASE_URL",
-  "SUMMARY_API_KEY",
-  "OPENAI_API_KEY",
-  "ANTHROPIC_API_KEY",
-  "DEEPSEEK_API_KEY",
-  "ARK_API_KEY",
-  "VOLCENGINE_API_KEY",
-  "SUMMARY_MODEL",
-  "SUMMARY_SKIP_PLATFORMS",
-  "SUMMARY_MAX_INPUT_CHARS",
-  "SUMMARY_MAX_CONCURRENCY",
-  "SUMMARY_REQUESTS_PER_MINUTE",
-  "SUMMARY_REQUEST_INTERVAL_MS",
-  "SUMMARY_TIMEOUT_SECONDS",
-  "SUMMARY_INPUT_COST_PER_1M_USD",
-  "SUMMARY_OUTPUT_COST_PER_1M_USD",
-];
 
 export interface SummaryBackfillResult {
   candidates: number;
@@ -108,14 +88,8 @@ export function shouldProcessModelBackfill(
   });
 }
 
-async function refreshSummaryCredentials(): Promise<void> {
-  const rows = await loadApiCredentials();
-  const byKey = new Map(rows.map((row) => [row.key, row.value]));
-  for (const key of SUMMARY_CREDENTIAL_KEYS) {
-    const value = byKey.get(key);
-    if (value !== undefined) process.env[key] = value;
-  }
-}
+// Only the editable TrendRadar gate needs body text before selecting a batch.
+const gateBody = sql<string>`case when ${items.platform} = 'trendradar' then ${items.bodyText} else '' end`;
 
 export async function backfillMissingTranslatedTitles(rawLimit: unknown): Promise<TitleBackfillResult> {
   await refreshSummaryCredentials();
@@ -126,7 +100,7 @@ export async function backfillMissingTranslatedTitles(rawLimit: unknown): Promis
       id: items.id,
       platform: items.platform,
       title: items.title,
-      bodyText: items.bodyText,
+      bodyText: gateBody,
       authorName: items.authorName,
       contentHash: items.contentHash,
       contentRevision: items.contentRevision,
@@ -166,56 +140,79 @@ function defaultStats(status: SummaryRunStats["status"]): SummaryRunStats {
   };
 }
 
-type BackfillRow = {
-  id: string;
-  platform: NormalizedItem["platform"];
-  upstreamId: string;
-  canonicalUrl: string;
-  authorId: string | null;
-  authorName: string | null;
-  authorHandle: string | null;
-  title: string | null;
-  translatedTitle: string | null;
-  bodyText: string;
-  contentHtml: string | null;
-  contentFetchStatus: string | null;
-  contentFetchedAt: Date | null;
-  imageUrls: string[];
-  publishedAt: Date;
-  analysisAttempts: number;
-  contentHash: string;
-  contentRevision: number;
+const claimFields = {
+  id: items.id,
+  platform: items.platform,
+  canonicalUrl: items.canonicalUrl,
+  contentHash: items.contentHash,
+  contentRevision: items.contentRevision,
 };
 
-async function hydrateWechatFullText(rows: BackfillRow[], signal?: AbortSignal): Promise<number> {
+const backfillFields = {
+  ...claimFields,
+  upstreamId: items.upstreamId,
+  authorId: items.authorId,
+  authorName: items.authorName,
+  authorHandle: items.authorHandle,
+  title: items.title,
+  bodyText: items.bodyText,
+  contentHtml: items.contentHtml,
+  contentFetchStatus: items.contentFetchStatus,
+  contentFetchedAt: items.contentFetchedAt,
+  imageUrls: items.imageUrls,
+  publishedAt: items.publishedAt,
+  analysisAttempts: items.analysisAttempts,
+};
+
+type BackfillRow = Pick<typeof items.$inferSelect, keyof typeof backfillFields>;
+type ClaimInput = Pick<BackfillRow, keyof typeof claimFields>;
+
+function sameClaimInput(a: ClaimInput, b: ClaimInput): boolean {
+  return a.contentRevision === b.contentRevision && a.contentHash === b.contentHash
+    && a.canonicalUrl === b.canonicalUrl && a.platform === b.platform;
+}
+
+async function hydrateWechatFullText(
+  rows: BackfillRow[],
+  claimRevision: (row: ClaimInput) => Promise<boolean>,
+  signal?: AbortSignal,
+) {
+  // Skipped platforms still need rule classification and a terminal status.
+  if (!isSummaryActiveFor("wechat")) return { rows, fetched: 0 };
   // Only articles that truly lack body HTML, not already-failed inside cooldown.
   // Serial (concurrency 1): WeRSS browser path is process-locked; parallel workers
   // only queue and still risk overlapping work across backfill entry points.
   const maxPerCycle = Math.max(1, Math.min(Number(process.env.WECHAT_FULLTEXT_BACKFILL_BATCH) || 3, 8));
-  const targets = rows
+  const eligible = rows
     .filter(
       (row) =>
         row.platform === "wechat" &&
         !row.contentHtml?.trim() &&
         row.canonicalUrl &&
         !isWithinFullTextCooldown(row.contentFetchStatus, row.contentFetchedAt),
-    )
-    .slice(0, maxPerCycle);
-  if (!targets.length) return 0;
+    );
+  if (!eligible.length) return { rows, fetched: 0 };
 
   const connector = await createRuntimeWeRssConnector();
+  const ready = new Map(rows.map(row => [row.id, row]));
+  // A per-cycle cap is not a failed fetch. Release overflow for the next
+  // poll instead of letting the missing HTML turn into a terminal "skipped".
+  for (const row of eligible.slice(maxPerCycle)) ready.delete(row.id);
   let fetched = 0;
-  for (const row of targets) {
+  for (const row of eligible.slice(0, maxPerCycle)) {
     signal?.throwIfAborted();
     const result = await connector.fetchFullTextResult(row.canonicalUrl);
-    if (result.html) {
-      row.contentHtml = result.html;
-      fetched += 1;
-    }
     const saved = await writeFetchedWechatContent(row.id, row, result);
-    if (saved) Object.assign(row, saved);
+    if (saved && result.html) fetched++;
+    // A concurrent edit invalidates the fetch. A successful enrichment can
+    // create a new revision, which needs its own claim before model routing.
+    if (saved && (sameClaimInput(saved, row) || await claimRevision(saved))) {
+      ready.set(row.id, saved);
+    } else {
+      ready.delete(row.id);
+    }
   }
-  return fetched;
+  return { rows: [...ready.values()], fetched };
 }
 
 export async function backfillMissingSummaries(
@@ -268,7 +265,7 @@ export async function backfillMissingSummaries(
 
   const candidateFilter =
     scope === "automatic"
-      ? automaticAnalysisCondition(maxAttempts, retryCutoff)
+      ? automaticAnalysisReadyCondition(maxAttempts, retryCutoff)
       : scope === "failures"
       ? and(
           eq(items.analysisStatus, "failed"),
@@ -302,29 +299,15 @@ export async function backfillMissingSummaries(
             lt(items.analysisAttempts, maxAttempts),
           );
 
-  const candidateRows: BackfillRow[] = (await db
+  const loadCandidates = (count: number, excludeTrendRadar = false) => db
     .select({
-      id: items.id,
-      platform: items.platform,
-      upstreamId: items.upstreamId,
-      canonicalUrl: items.canonicalUrl,
-      authorId: items.authorId,
-      authorName: items.authorName,
-      authorHandle: items.authorHandle,
-      title: items.title,
-      translatedTitle: items.translatedTitle,
-      bodyText: items.bodyText,
-      contentHtml: items.contentHtml,
-      contentFetchStatus: items.contentFetchStatus,
-      contentFetchedAt: items.contentFetchedAt,
-      imageUrls: items.imageUrls,
-      publishedAt: items.publishedAt,
-      analysisAttempts: items.analysisAttempts,
-      contentHash: items.contentHash,
-      contentRevision: items.contentRevision,
+      ...claimFields,
+      title: sql<string | null>`case when ${items.platform} = 'trendradar' then ${items.title} end`,
+      authorName: sql<string | null>`case when ${items.platform} = 'trendradar' then ${items.authorName} end`,
+      bodyText: gateBody,
     })
     .from(items)
-    .where(candidateFilter)
+    .where(and(candidateFilter, excludeTrendRadar ? ne(items.platform, "trendradar") : undefined))
     .orderBy(
       ...(scope === "automatic" ? [sql`case when ${items.analysisStatus} = 'pending' then 0 else 1 end`, items.contentObservedAt] : []),
       sql`case
@@ -333,58 +316,67 @@ export async function backfillMissingSummaries(
         when ${items.platform} = 'wechat' and ${items.aiSummary} is null then 2
         else 3
       end`,
-      desc(items.publishedAt),
+      desc(items.publishedAt), items.id,
     )
-    .limit(backfillScanLimit(limit))) as BackfillRow[];
+    .limit(count);
+  const scanLimit = backfillScanLimit(limit);
+  const candidateRows = await loadCandidates(scanLimit);
   const rows = candidateRows.filter((row) => shouldProcessModelBackfill(row));
-
-  if (rows.length === 0) {
-    return {
-      candidates: 0,
-      processed: 0,
-      updated: 0,
-      stats: defaultStats("not_applicable"),
-    };
+  // A full window of locally rejected hotlist entries must not permanently
+  // block unrelated sources. Reserve at most one additional batch for them.
+  if (candidateRows.length === scanLimit && rows.length < limit) {
+    options.signal?.throwIfAborted();
+    const seen = new Set(rows.map(row => row.id));
+    const otherSources = await loadCandidates(limit, true);
+    rows.push(...otherSources.filter(row => !seen.has(row.id)));
   }
 
   // Claim each document before fetching full text or calling the model. The
   // claim is stored in PostgreSQL, so independent worker processes and the
   // manual admin endpoint cannot analyze the same row concurrently.
   const claimRepo = createDrizzleIngestRepository();
-  const claimedRows: BackfillRow[] = [];
   const claimsByItemId = new Map<string, DocumentAnalysisClaim>();
-  for (const row of rows) {
+  const claimRevision = async (row: ClaimInput) => {
+    options.signal?.throwIfAborted();
+    const previous = claimsByItemId.get(row.id);
+    if (previous) {
+      await claimRepo.releaseDocumentAnalyses?.([previous]);
+      claimsByItemId.delete(row.id);
+    }
     const claim = await claimRepo.claimDocumentAnalysis?.({
       canonicalUrlHash: canonicalUrlHash(row.canonicalUrl),
       analysisVersion: `${CONTENT_ANALYSIS_VERSION}:backfill:${row.contentRevision}:${row.contentHash}`,
       ownerWorkerId: WORKER_ID_FOR_CLAIM,
       leaseMinutes: 30,
     });
-    if (!claim) continue;
-    claimedRows.push(row);
-    claimsByItemId.set(row.id, claim);
-    if (claimedRows.length >= limit) break;
-  }
-
-  if (claimedRows.length === 0) {
-    return {
-      candidates: rows.length,
-      processed: 0,
-      updated: 0,
-      stats: defaultStats("not_applicable"),
-    };
-  }
-
+    if (claim) claimsByItemId.set(row.id, claim);
+    return Boolean(claim);
+  };
   let fullTextFetched = 0;
   let updated = 0;
   let processed = 0;
   const completedClaimIds = new Set<string>();
   let stats: SummaryRunStats = defaultStats("not_applicable");
   try {
-    // Full-text hydration is external work and can fail before model routing.
-    // Keep it inside the claim lifecycle so every failure path releases the
-    // claim immediately instead of waiting for its lease to expire.
-    fullTextFetched = await hydrateWechatFullText(claimedRows, options.signal);
+    for (const row of rows) {
+      await claimRevision(row);
+      if (claimsByItemId.size >= limit) break;
+    }
+
+    // Eligibility and the source revision can change while waiting for a
+    // claim. Recheck both before external I/O and preserve queue order.
+    options.signal?.throwIfAborted();
+    const loaded = claimsByItemId.size ? await db.select(backfillFields).from(items)
+      .where(and(inArray(items.id, [...claimsByItemId.keys()]), candidateFilter)) : [];
+    const byId = new Map(loaded.map(row => [row.id, row]));
+    const currentRows = rows.flatMap(candidate => {
+      const row = byId.get(candidate.id);
+      return row && sameClaimInput(row, candidate) ? [row] : [];
+    });
+    options.signal?.throwIfAborted();
+    const { rows: claimedRows, fetched } = await hydrateWechatFullText(currentRows, claimRevision, options.signal);
+    fullTextFetched = fetched;
+    if (!claimedRows.length) return { candidates: rows.length, processed, updated, fullTextFetched, stats };
     const normalized: NormalizedItem[] = claimedRows.map((row) => ({
       platform: row.platform,
       upstreamId: row.upstreamId,
@@ -406,6 +398,17 @@ export async function backfillMissingSummaries(
       const outcome = routed.outcomes.get(`${row.platform}|${row.upstreamId}`);
       const claim = claimsByItemId.get(row.id);
       if (!outcome || !claim) continue;
+      if (outcome.status === "pending") {
+        // No request was made. Keep previous results and monitor matches intact.
+        if (scope === "automatic") {
+          await db.update(items).set({
+            analysisErrorCode: outcome.errorCode, analysisErrorMessage: outcome.errorMessage, updatedAt: new Date(),
+          }).where(and(eq(items.id, row.id), eq(items.contentRevision, row.contentRevision),
+            eq(items.contentHash, row.contentHash), eq(items.analysisAttempts, row.analysisAttempts),
+            inArray(items.analysisStatus, ["pending", "failed"])));
+        }
+        continue;
+      }
       const claimCompleted = await db.transaction(async (tx) => {
         const [current] = await tx.select({ hash: items.contentHash, revision: items.contentRevision })
           .from(items).where(eq(items.id, row.id)).for("update");

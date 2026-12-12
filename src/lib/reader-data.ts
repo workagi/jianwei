@@ -1,4 +1,7 @@
-import { countItems, getReaderItems, getReaderEventIds, getReaderEventCandidates, getMonitorsWithHealth, getWechatKeywordRuleFilters, loadApiCredentials } from "@/db/queries";
+import {
+  countItems, getReaderItems, getReaderCandidates, getReaderEventIds, getReaderEventCandidates,
+  getReaderMonitorFilters, getMonitorsWithHealth, getWechatKeywordRuleFilters, loadApiCredentials, type ItemFilter,
+} from "@/db/queries";
 import { demoItems, demoMonitors } from "./demo-data";
 import type { PlatformType } from "@/connectors/types";
 import { decodeXQuotedPost } from "@/connectors/types";
@@ -19,8 +22,10 @@ import { TRENDRADAR_PLATFORM_CATALOG } from "@/lib/trendradar-config";
 import { formatPollInterval } from "@/lib/monitor-schedule";
 import { deriveRetentionDecision, normalizeRetentionReason, normalizeRelevanceScore } from "@/lib/content-retention";
 import { normalizeSummaryForDisplay } from "@/lib/summarizer";
-import { buildFeaturedFeed, buildFeaturedSelection, compactEventMembers, groupPersistedEvents, type RelatedEventSource } from "@/lib/content-clustering";
-import { getReaderMonitorFilters } from "@/db/queries";
+import {
+  bestDocumentObservations, buildFeaturedFeed, buildFeaturedSelection, compactEventMembers,
+  groupPersistedEvents, isFeaturedCandidate, type ClusterableReaderItem, type RelatedEventSource,
+} from "@/lib/content-clustering";
 import { loadEventDevelopments } from "@/lib/event-reader";
 import { createStructuredLogger } from "@/lib/structured-log";
 import { presentMonitorFailure } from "@/lib/monitor-error";
@@ -30,7 +35,6 @@ const readerLog = createStructuredLogger({ service: "reader" });
 const READER_PLATFORMS: PlatformType[] = ["x", "wechat", "web_search", "trendradar"];
 const UNIFIED_FEED_PLATFORM_LIMIT = 18;
 const DEFAULT_PLATFORM_WINDOW = 80;
-const LOCAL_FILTER_WINDOW = 300;
 export const READER_PAGE_SIZE = 50;
 const MAX_LOCAL_FILTER_SCAN = 5_000;
 
@@ -139,13 +143,15 @@ export interface ReaderDateGroup {
 
 const READER_TIME_ZONE = "Asia/Shanghai";
 
+const calendar = new Intl.DateTimeFormat("en-CA", {
+  year: "numeric", month: "2-digit", day: "2-digit", timeZone: READER_TIME_ZONE,
+});
+const clock = new Intl.DateTimeFormat("zh-CN", {
+  hour: "2-digit", minute: "2-digit", hour12: false, timeZone: READER_TIME_ZONE,
+});
+
 function readerDateKey(date: Date): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    timeZone: READER_TIME_ZONE,
-  }).formatToParts(date);
+  const parts = calendar.formatToParts(date);
   const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((entry) => entry.type === type)?.value ?? "";
   return `${part("year")}-${part("month")}-${part("day")}`;
 }
@@ -379,12 +385,7 @@ function appendStatusDetail(primary: string | undefined, secondary: string | und
 
 export function formatReaderTime(date: Date): string {
   // 日期已经由分组标题承载；单条记录只显示时分，避免重复显示月日。
-  return date.toLocaleTimeString("zh-CN", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-    timeZone: READER_TIME_ZONE,
-  });
+  return clock.format(date);
 }
 
 function looksLikeUsefulExcerpt(text: string): boolean {
@@ -465,7 +466,7 @@ function itemStatusBadge(row: {
   return undefined;
 }
 
-export function mapRow(row: {
+interface ReaderRow {
   id: string;
   platform: PlatformType;
   authorName: string | null;
@@ -498,7 +499,11 @@ export function mapRow(row: {
   publishedAt: Date | string;
   matchReason?: string | null;
   bookmarked?: boolean;
-}): ReaderItem {
+}
+
+// Shared by ranking and display. Avoid allocating quotes, badges and formatted
+// timestamps for documents that will never appear on this page.
+function mapCandidate(row: ReaderRow): ClusterableReaderItem & { contentType: string } {
   const contentType = normalizeContentType(row.contentType) ?? deriveContentTypeId(row);
   const tags = normalizeTopicTags(row.topicTags, () => deriveTopicTags(row));
   const hasModelRetention = row.retentionSource === "model";
@@ -522,6 +527,29 @@ export function mapRow(row: {
     modelReason: hasModelRetention ? row.retentionReason : undefined,
     modelScore: hasModelRetention ? row.relevanceScore : undefined,
   }).relevanceScore;
+  return {
+    id: row.id,
+    platform: row.platform,
+    source: row.authorName ?? row.authorHandle ?? (row.platform === "web_search" ? sourceNameFromUrl(row.canonicalUrl) : undefined) ?? "未知来源",
+    date: row.publishedAt instanceof Date ? row.publishedAt.toISOString() : String(row.publishedAt),
+    title: readerDisplayTitle(row),
+    // 优先用 AI 阅读全文后生成的摘要；原始引子过短/跑偏时不再冒充摘要。
+    excerpt: displayExcerpt(row),
+    url: row.canonicalUrl ?? undefined,
+    contentType,
+    tags,
+    score,
+    // 规则回退仍用于后台筛选和评分，但不伪装成面向读者的推荐文案。
+    // 前台仅展示模型基于具体内容生成的客观推荐理由。
+    whyKept: normalizeRetentionReason(row.editorialReason) ?? readerRecommendationReason({ reason: row.retentionReason, source: row.retentionSource }),
+    eventId: row.eventId ?? undefined,
+    eventDate: row.eventDate ? new Date(row.eventDate).toISOString() : undefined,
+    eventPreferredItemId: row.eventPreferredItemId ?? undefined,
+  };
+}
+
+export function mapRow(row: ReaderRow): ReaderItem {
+  const candidate = mapCandidate(row);
   const quoted = row.platform === "x" ? decodeXQuotedPost(row.contentHtml) : undefined;
   const quote = quoted
     ? {
@@ -533,9 +561,10 @@ export function mapRow(row: {
     : undefined;
 
   return {
-    id: row.id,
-    platform: row.platform,
-    source: row.authorName ?? row.authorHandle ?? (row.platform === "web_search" ? sourceNameFromUrl(row.canonicalUrl) : undefined) ?? "未知来源",
+    ...candidate,
+    publishedDate: candidate.date,
+    quote,
+    contentTypeLabel: getContentTypeLabel(candidate.contentType) ?? "观点解读",
     handle: row.authorHandle ?? undefined,
     avatarUrl: row.avatarUrl ?? undefined,
     sourceKind:
@@ -548,27 +577,10 @@ export function mapRow(row: {
             : "web",
     statusBadge: itemStatusBadge(row),
     time: formatReaderTime(new Date(row.publishedAt)),
-    date: row.publishedAt instanceof Date ? row.publishedAt.toISOString() : String(row.publishedAt),
-    publishedDate: row.publishedAt instanceof Date ? row.publishedAt.toISOString() : String(row.publishedAt),
-    title: readerDisplayTitle(row),
-    // 优先用 AI 阅读全文后生成的摘要；原始引子过短/跑偏时不再冒充摘要。
-    excerpt: displayExcerpt(row),
-    url: row.canonicalUrl ?? undefined,
-    quote,
-    contentType,
-    contentTypeLabel: getContentTypeLabel(contentType) ?? "观点解读",
-    tags,
-    score,
-    // 规则回退仍用于后台筛选和评分，但不伪装成面向读者的推荐文案。
-    // 前台仅展示模型基于具体内容生成的客观推荐理由。
-    whyKept: normalizeRetentionReason(row.editorialReason) ?? readerRecommendationReason({ reason: row.retentionReason, source: row.retentionSource }),
-    eventId: row.eventId ?? undefined,
-    eventDate: row.eventDate ? new Date(row.eventDate).toISOString() : undefined,
     eventRevision: row.eventRevision ?? undefined,
     readRevision: row.readRevision ?? 0,
     followed: Boolean(row.followed),
     eventChange: row.eventChange ?? undefined,
-    eventPreferredItemId: row.eventPreferredItemId ?? undefined,
     match: row.matchReason ?? "",
     bookmarked: Boolean(row.bookmarked),
   };
@@ -640,7 +652,14 @@ function timestampOf(row: { publishedAt: Date | string }): number {
   return row.publishedAt instanceof Date ? row.publishedAt.getTime() : new Date(row.publishedAt).getTime();
 }
 
-export function capRowsPerPlatformForUnifiedFeed<T extends { id: string; platform: PlatformType; publishedAt: Date | string }>(
+type WindowRow = Pick<ReaderRow, "id" | "platform" | "publishedAt" | "relevanceScore">;
+
+function distinctDocuments<T extends WindowRow>(rows: T[]): T[] {
+  return bestDocumentObservations(rows, row => row.relevanceScore ?? -1)
+    .sort((a, b) => timestampOf(b) - timestampOf(a));
+}
+
+export function capRowsPerPlatformForUnifiedFeed<T extends WindowRow>(
   rows: T[],
   perPlatformLimit = UNIFIED_FEED_PLATFORM_LIMIT,
 ): T[] {
@@ -649,13 +668,44 @@ export function capRowsPerPlatformForUnifiedFeed<T extends { id: string; platfor
       .filter((row) => row.platform === platform)
       .sort((a, b) => timestampOf(b) - timestampOf(a))
       .slice(0, perPlatformLimit),
-  ).sort((a, b) => timestampOf(b) - timestampOf(a));
-  const seen = new Set<string>();
-  return balanced.filter((row) => {
-    if (seen.has(row.id)) return false;
-    seen.add(row.id);
-    return true;
+  );
+  return distinctDocuments(balanced);
+}
+
+type ReaderSelection = Pick<ReaderRow, "id" | "platform" | "eventId"> & {
+  date?: string;
+  relatedSources?: RelatedEventSource[];
+};
+
+/** Fetch only visible cards. A platform window must retain its winning source,
+ * while an event scan without a platform must retain the full monitor scope. */
+async function loadSelectedCards(
+  filter: ItemFilter,
+  selected: ReaderSelection[],
+  matches: (row: ReaderRow) => boolean,
+  scope: "platform" | "event" = "platform",
+) {
+  const groups = new Map<PlatformType | undefined, string[]>();
+  for (const item of selected) {
+    const platform = scope === "platform" ? item.platform : filter.platform;
+    const ids = groups.get(platform) ?? [];
+    ids.push(item.id);
+    groups.set(platform, ids);
+  }
+  const batches = await Promise.all([...groups].map(([platform, itemIds]) =>
+    getReaderItems({ ...filter, platform, itemIds, limit: itemIds.length }),
+  ));
+  // A background analysis may have changed the topic or event during selection.
+  const display = new Map(batches.flat().filter(matches).map(row => [row.id, mapRow(row)]));
+  const visible = selected.flatMap(item => {
+    const card = display.get(item.id);
+    if (!card || (filter.featuredOnly && !isFeaturedCandidate(card))) return [];
+    // Plain timelines follow the document even if it just acquired an event.
+    if (!item.date) return [card];
+    if (card.eventId !== item.eventId) return [];
+    return [{ ...card, date: item.date, relatedSources: item.relatedSources, time: formatReaderTime(new Date(item.date)) }];
   });
+  return attachEventEvidence(visible);
 }
 
 /**
@@ -708,10 +758,12 @@ export async function loadReaderFeed(filter: {
     // Therefore the DB window must be wider than the final page size. Otherwise
     // "全部" can accidentally show fewer rows than a specific content type when
     // the newest hotlist rows are filtered out as irrelevant.
-    const needsLocalFilterWindow = Boolean(contentType || topic || dbFilter.platform === "trendradar");
+    const hasLocalFilter = Boolean(contentType || topic);
+    const matches = (row: ReaderRow) => rowPassesSourceQuality(row)
+      && itemMatchesContentType(row, contentType) && itemMatchesTopic(row, topic);
 
     if (filter.mode === "changes" || filter.mode === "followed") {
-      const pageItems: ReaderItem[] = [];
+      const pageItems: ReaderSelection[] = [];
       const eventBatchSize = 100;
       const start = (page - 1) * READER_PAGE_SIZE;
       let total = 0;
@@ -720,14 +772,13 @@ export async function loadReaderFeed(filter: {
       // Editable source/legacy rules stay in JS; totals are a lower bound until exhausted.
       for (let offset = 0; ; offset += eventBatchSize) {
         const candidates = await getReaderEventIds(dbFilter, eventBatchSize, offset);
-        let members: ReaderItem[] = [];
+        let members: ClusterableReaderItem[] = [];
         if (candidates.length) {
+          const memberFilter = { ...dbFilter, eventIds: candidates.map(event => event.id) };
           let afterItemId: string | undefined;
           for (;;) {
-            const memberFilter = { ...dbFilter, eventIds: candidates.map(event => event.id) };
             const rows = await getReaderEventCandidates(memberFilter, 200, afterItemId);
-            members = compactEventMembers([...members, ...rows.filter(row => rowPassesSourceQuality(row)
-              && itemMatchesContentType(row, contentType) && itemMatchesTopic(row, topic)).map(mapRow)]);
+            members = compactEventMembers([...members, ...rows.filter(matches).map(mapCandidate)]);
             if (rows.length < 200) break;
             afterItemId = rows[rows.length - 1].id;
           }
@@ -742,104 +793,71 @@ export async function loadReaderFeed(filter: {
         if (exhausted || total > start + READER_PAGE_SIZE) break;
       }
       const selected = pageItems.slice(0, READER_PAGE_SIZE);
-      const rows = selected.length ? await getReaderItems({ ...dbFilter, itemIds: selected.map(item => item.id), limit: selected.length }) : [];
-      const display = new Map(rows.map(row => [row.id, mapRow(row)]));
-      const visible = selected.flatMap(item => {
-        const card = display.get(item.id);
-        return card ? [{ ...card, date: item.date, relatedSources: item.relatedSources, time: formatReaderTime(new Date(item.date)) }] : [];
-      });
-      return feedResult({ items: await attachEventEvidence(visible), usingDemo: false, total, totalIsExact: exhausted, page });
+      const items = await loadSelectedCards(dbFilter, selected, matches, "event");
+      return feedResult({ items, usingDemo: false, total, totalIsExact: exhausted, page });
     }
 
     if (filter.mode === "featured") {
       const platforms = dbFilter.platform ? [dbFilter.platform] : READER_PLATFORMS;
-      const rows = (
-        await Promise.all(platforms.map((platform) =>
-          getReaderItems({
-            ...dbFilter,
-            platform,
-            featuredOnly: true,
-            limit: MAX_LOCAL_FILTER_SCAN,
-          }),
-        ))
-      ).flat();
-      const filteredRows = capRowsPerPlatformForUnifiedFeed(rows, Number.MAX_SAFE_INTEGER).filter((row) =>
-        rowPassesSourceQuality(row) && itemMatchesContentType(row, contentType) && itemMatchesTopic(row, topic),
-      );
-      const selection = buildFeaturedSelection(filteredRows.map(mapRow), {
+      const featured = { ...dbFilter, featuredOnly: true };
+      const windows = await Promise.all(platforms.map(platform =>
+        getReaderCandidates({ ...featured, platform }, MAX_LOCAL_FILTER_SCAN),
+      ));
+      const candidates = windows.flat().filter(matches).sort((a, b) => timestampOf(b) - timestampOf(a));
+      const selection = buildFeaturedSelection(candidates.map(mapCandidate), {
         balancePlatforms: !dbFilter.platform,
         persisted: true,
       });
+      const items = await loadSelectedCards(featured, selection.items, matches);
+      const byId = new Map(items.map(item => [item.id, item]));
       return feedResult({
-        items: await attachEventEvidence(selection.items.map(item => ({ ...item, time: formatReaderTime(new Date(item.date)) }))),
-        topItems: selection.topItems,
+        items,
+        topItems: selection.topItems.flatMap(item => byId.get(item.id) ?? []),
         usingDemo: false,
-        total: selection.items.length,
+        total: items.length,
         page: 1,
         balancedOverview: true,
       });
     }
 
     if (dbFilter.platform) {
-      const baseTotal = await countItems(dbFilter);
-      if (!needsLocalFilterWindow) {
-        const rows = await getReaderItems({
-          ...dbFilter,
-          limit: READER_PAGE_SIZE,
-          offset: (page - 1) * READER_PAGE_SIZE,
-        });
-        return feedResult({ items: await attachEventEvidence(rows.map(mapRow)), usingDemo: false, total: baseTotal, page });
+      const start = (page - 1) * READER_PAGE_SIZE;
+      if (!hasLocalFilter && dbFilter.platform !== "trendradar") {
+        const [total, rows] = await Promise.all([
+          countItems(dbFilter), getReaderItems({ ...dbFilter, limit: READER_PAGE_SIZE, offset: start }),
+        ]);
+        return feedResult({ items: await attachEventEvidence(rows.map(mapRow)), usingDemo: false, total, page });
       }
 
-      // Reader-only rules (editable TrendRadar interests and legacy rule-based
-      // classification) cannot be represented safely as one fixed SQL clause.
-      // Scan the complete current personal library up to a generous guardrail,
-      // then paginate the visible rows. The UI marks totals as approximate only
-      // once a library grows beyond that guardrail.
-      const scanLimit = Math.min(Math.max(baseTotal, LOCAL_FILTER_WINDOW), MAX_LOCAL_FILTER_SCAN);
-      const rows = await getReaderItems({ ...dbFilter, limit: scanLimit });
-      const filteredRows = rows.filter((row) =>
-        rowPassesSourceQuality(row) && itemMatchesContentType(row, contentType) && itemMatchesTopic(row, topic),
-      );
-      const start = (page - 1) * READER_PAGE_SIZE;
+      // One sentinel row tells us if local filtering hit the guardrail without
+      // counting the entire platform. Never display or count the sentinel.
+      const rows = await getReaderCandidates(dbFilter, MAX_LOCAL_FILTER_SCAN + 1);
+      const filtered = rows.slice(0, MAX_LOCAL_FILTER_SCAN).filter(matches);
+      const visible = filtered.slice(start, start + READER_PAGE_SIZE);
       return feedResult({
-        items: await attachEventEvidence(filteredRows.slice(start, start + READER_PAGE_SIZE).map(mapRow)),
+        items: await loadSelectedCards(dbFilter, visible, matches),
         usingDemo: false,
-        total: filteredRows.length,
-        totalIsExact: baseTotal <= MAX_LOCAL_FILTER_SCAN,
+        total: filtered.length,
+        totalIsExact: rows.length <= MAX_LOCAL_FILTER_SCAN,
         page,
       });
     }
 
-    // The cross-platform view is an intentionally balanced overview rather
-    // than a chronological archive: high-volume hotlists must not drown out
-    // WeChat and web-search results. Full paginated history is available in
-    // each platform tab.
-    const [platformCounts, documentTotal] = await Promise.all([
-      Promise.all(READER_PLATFORMS.map((platform) => countItems({ ...dbFilter, platform }))),
-      countItems(dbFilter),
+    // Overview balances platforms. Separate platform tabs keep paginated history.
+    const [windows, documentTotal] = await Promise.all([
+      Promise.all(READER_PLATFORMS.map(platform => {
+        const limit = hasLocalFilter || platform === "trendradar" ? MAX_LOCAL_FILTER_SCAN + 1 : DEFAULT_PLATFORM_WINDOW;
+        return getReaderCandidates({ ...dbFilter, platform }, limit);
+      })),
+      hasLocalFilter ? undefined : countItems(dbFilter),
     ]);
-    const rows = (
-      await Promise.all(
-        READER_PLATFORMS.map((platform, index) => {
-          const localRules = Boolean(contentType || topic || platform === "trendradar");
-          const limit = localRules
-            ? Math.min(Math.max(platformCounts[index], LOCAL_FILTER_WINDOW), MAX_LOCAL_FILTER_SCAN)
-            : DEFAULT_PLATFORM_WINDOW;
-          return getReaderItems({ ...dbFilter, platform, limit });
-        }),
-      )
-    ).flat();
-    const filteredRows = capRowsPerPlatformForUnifiedFeed(rows, Number.MAX_SAFE_INTEGER).filter((row) =>
-      rowPassesSourceQuality(row) && itemMatchesContentType(row, contentType) && itemMatchesTopic(row, topic),
-    );
-    const visibleRows = capRowsPerPlatformForUnifiedFeed(filteredRows);
-    const hasLocalFilter = Boolean(contentType || topic);
+    const filteredRows = distinctDocuments(windows.flatMap(rows => rows.slice(0, MAX_LOCAL_FILTER_SCAN).filter(matches)));
+    const visible = capRowsPerPlatformForUnifiedFeed(filteredRows).slice(0, READER_PAGE_SIZE);
     return feedResult({
-      items: await attachEventEvidence(visibleRows.slice(0, READER_PAGE_SIZE).map(mapRow)),
+      items: await loadSelectedCards(dbFilter, visible, matches),
       usingDemo: false,
-      total: hasLocalFilter ? filteredRows.length : documentTotal,
-      totalIsExact: hasLocalFilter ? platformCounts.every((value) => value <= MAX_LOCAL_FILTER_SCAN) : true,
+      total: documentTotal ?? filteredRows.length,
+      totalIsExact: !hasLocalFilter || windows.every(rows => rows.length <= MAX_LOCAL_FILTER_SCAN),
       page: 1,
       balancedOverview: true,
     });

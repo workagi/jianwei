@@ -1,15 +1,17 @@
 import { describe, expect, it } from "vitest";
+import developmentCases from "./fixtures/quality/development/content.synthetic.json";
 import evaluationCases from "./fixtures/content-rule-evaluation.json";
 import {
   CONTENT_RULE_MIN_ACCURACY,
   CONTENT_RULE_MIN_MACRO_F1,
   evaluateContentRules,
-  type ContentRuleEvaluationCase,
+  parseContentRuleCases,
 } from "@/lib/content-rule-evaluation";
 
 describe("content rule golden evaluation", () => {
   it("maintains the measured regression floor on the curated rule set", () => {
-    const report = evaluateContentRules(evaluationCases as ContentRuleEvaluationCase[]);
+    const report = evaluateContentRules(parseContentRuleCases(evaluationCases));
+    expect(report.readerGate).toMatchObject({ assertions: 11, passed: 11 });
     // Print stats for debugging
     console.log(`Accuracy: ${report.accuracy}, Macro F1: ${report.macroF1}, Cases: ${report.totalCases}, Assertions: ${report.assertionCount}`);
     console.log(`Per-category:`, JSON.stringify(report.perCategory));
@@ -23,6 +25,37 @@ describe("content rule golden evaluation", () => {
     expect(report.accuracy).toBeGreaterThanOrEqual(CONTENT_RULE_MIN_ACCURACY);
     // Macro F1 reflects multi-class balance; rules are keyword-based, not trained.
     expect(report.macroF1).toBeGreaterThanOrEqual(CONTENT_RULE_MIN_MACRO_F1);
+  });
+
+  it("covers each content type and keeps tag checks independent on the development sample", () => {
+    const report = evaluateContentRules(parseContentRuleCases(developmentCases));
+    expect(report.contentType.assertions).toBe(35);
+    expect(Object.keys(report.perCategory)).toHaveLength(7);
+    expect(report.macroF1).toBeGreaterThanOrEqual(0.9);
+    expect(report.topicTags).toMatchObject({ assertions: 14, passed: 14 });
+    expect(report.readerGate.accuracy).toBeNull();
+  });
+
+  it("does not count a missing dimension as a perfect result", () => {
+    const report = evaluateContentRules(parseContentRuleCases([
+      { id: "gate", platform: "trendradar", bodyText: "活动", expectedReaderVisible: false },
+    ]));
+    expect(report.contentType.accuracy).toBeNull();
+    expect(report.topicTags.accuracy).toBeNull();
+    expect(report.readerGate.assertions).toBe(1);
+  });
+
+  it("rejects malformed, duplicate, ambiguous or empty assessments", () => {
+    const input = { id: "sample", platform: "x", bodyText: "news" };
+    const valid = { ...input, requiredTopicTags: ["OpenAI"] };
+    expect(() => parseContentRuleCases([])).toThrow();
+    expect(() => parseContentRuleCases([input])).toThrow("No assertions");
+    expect(() => parseContentRuleCases([valid, valid])).toThrow("Duplicate");
+    expect(() => parseContentRuleCases([{ ...valid, platform: "bad" }])).toThrow();
+    expect(() => parseContentRuleCases([{ ...input, expectedContentType: "bad" }])).toThrow();
+    expect(() => parseContentRuleCases([{ ...valid, expectedTopicTags: ["MCP"] }])).toThrow("Ambiguous");
+    expect(() => parseContentRuleCases([{ ...valid, forbiddenTopicTags: ["OpenAI"] }])).toThrow("conflicting");
+    expect(() => parseContentRuleCases([{ ...valid, extra: true }])).toThrow();
   });
 
   it("treats legacy category labels as content-type expectations", () => {

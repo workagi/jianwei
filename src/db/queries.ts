@@ -3,7 +3,7 @@ import { items, itemMatches, sourceItems, monitors, connectors, apiCredentials, 
 import { loginAttempts } from "./schema";
 import { asc, desc, eq, and, gt, gte, inArray, sql, type SQL } from "drizzle-orm";
 import { CONTENT_TYPE_FILTERS } from "@/lib/item-tags";
-import { automaticAnalysisCondition } from "./analysis-queue";
+import { pendingAnalysisCondition, projectionPendingCondition } from "./analysis-queue";
 import type { PlatformType } from "@/connectors/types";
 import { decryptCredential, encryptCredential, isEncryptedCredential } from "@/lib/credential-crypto";
 
@@ -27,7 +27,7 @@ function selectedMonitors(filter: ItemFilter): string[] {
   return filter.monitorIds?.length ? filter.monitorIds : filter.monitorId ? [filter.monitorId] : [];
 }
 
-function selectedMatchScope(filter: ItemFilter, alias: "im" | "selected_match" | "item_matches"): SQL {
+function selectedMatchScope(filter: ItemFilter, alias: "im" | "item_matches"): SQL {
   return and(inArray(sql`${sql.identifier(alias)}.monitor_id`, selectedMonitors(filter)),
     filter.platform ? sql`exists (select 1 from source_items scope_source
       where scope_source.id = ${sql.identifier(alias)}.source_item_id and scope_source.platform = ${filter.platform})` : undefined)!;
@@ -40,48 +40,30 @@ function featuredScore(filter: ItemFilter): SQL<number | null> {
     : sql`${items.informationValueScore}`;
 }
 
-function itemConditions(filter: ItemFilter): SQL[] {
+// The event, membership and reader-state joins have at most one row per item.
+// Reuse them for both feed eligibility and the fields displayed on each card.
+function itemConditions(filter: ItemFilter, itemId: typeof items.id | typeof eventItems.itemId = items.id): SQL[] {
   const selected = selectedMonitors(filter);
   const conditions: SQL[] = [
     sql`exists (
       select 1
       from ${itemMatches}
-      where ${itemMatches.itemId} = ${items.id}
+      where ${itemMatches.itemId} = ${itemId}
         and ${itemMatches.retentionStatus} = 'kept'
+        ${selected.length ? sql`and ${selectedMatchScope(filter, "item_matches")}` : sql``}
     )`,
   ];
-  if (filter.platform && selected.length) {
-    // Both filters must describe the same observation. Checking them in two
-    // independent EXISTS clauses would let a web-search monitor match one
-    // source while the platform filter matched a different RSS source of the
-    // same canonical document.
-    conditions.push(sql`exists (
-      select 1
-      from ${itemMatches}
-      inner join ${sourceItems} on ${sourceItems.id} = ${itemMatches.sourceItemId}
-      where ${itemMatches.itemId} = ${items.id}
-        and ${inArray(itemMatches.monitorId, selected)}
-        and ${itemMatches.retentionStatus} = 'kept'
-        and ${sourceItems.platform} = ${filter.platform}
-    )`);
-  } else if (filter.platform) {
+  // With selected monitors the platform must match their exact observation.
+  // Otherwise any source for the kept document can satisfy the platform tab.
+  if (filter.platform && !selected.length) {
     conditions.push(sql`exists (
       select 1 from ${sourceItems}
-      where ${sourceItems.itemId} = ${items.id}
+      where ${sourceItems.itemId} = ${itemId}
         and ${sourceItems.platform} = ${filter.platform}
     )`);
-  } else if (selected.length) {
-    conditions.push(sql`exists (
-      select 1
-      from ${itemMatches}
-      where ${itemMatches.itemId} = ${items.id}
-        and ${inArray(itemMatches.monitorId, selected)}
-        and ${itemMatches.retentionStatus} = 'kept'
-    )`);
   }
-  if (filter.eventIds?.length) conditions.push(sql`exists (select 1 from event_items scoped_event
-    where scoped_event.item_id = ${items.id} and ${inArray(sql`scoped_event.event_id`, filter.eventIds)})`);
-  if (filter.itemIds?.length) conditions.push(inArray(items.id, filter.itemIds));
+  if (filter.eventIds?.length) conditions.push(inArray(eventItems.eventId, filter.eventIds));
+  if (filter.itemIds?.length) conditions.push(inArray(itemId, filter.itemIds));
   if (filter.search) {
     const term = `%${filter.search}%`;
     conditions.push(
@@ -89,7 +71,7 @@ function itemConditions(filter: ItemFilter): SQL[] {
     );
   }
   if (filter.since) conditions.push(filter.changesOnly ? sql`
-    coalesce((select ce.activity_at from event_items ei join content_events ce on ce.id = ei.event_id where ei.item_id = ${items.id}), ${items.publishedAt}) >= ${filter.since.toISOString()}::timestamptz
+    coalesce(${contentEvents.activityAt}, ${items.publishedAt}) >= ${filter.since.toISOString()}::timestamptz
   ` : gte(items.publishedAt, filter.since));
   if (filter.featuredOnly) conditions.push(sql`
     ${featuredScore(filter)} >= 60
@@ -103,16 +85,11 @@ function itemConditions(filter: ItemFilter): SQL[] {
         and current_material.analysis_status not in ('success', 'partial')
     )
   `);
-  if (filter.changesOnly || filter.followedOnly) conditions.push(sql`exists (
-    select 1 from event_items ei join content_events ce on ce.id = ei.event_id
-    left join event_reader_states ers on ers.event_id = ce.id
-    where ei.item_id = ${items.id}
-    ${filter.changesOnly ? sql`and ce.revision > coalesce(ers.read_revision, 0)` : sql``}
-    ${filter.followedOnly ? sql`and ers.followed = true` : sql``}
-  )`);
+  if (filter.changesOnly) conditions.push(sql`${contentEvents.revision} > coalesce(${eventReaderStates.readRevision}, 0)`);
+  if (filter.followedOnly) conditions.push(eq(eventReaderStates.followed, true));
   if (filter.bookmarkedOnly) {
     conditions.push(sql`exists (
-      select 1 from ${bookmarks} where ${bookmarks.itemId} = ${items.id}
+      select 1 from ${bookmarks} where ${bookmarks.itemId} = ${itemId}
     )`);
   }
   return conditions;
@@ -120,19 +97,25 @@ function itemConditions(filter: ItemFilter): SQL[] {
 
 function readerItemSelection(filter: ItemFilter) {
   const selected = selectedMonitors(filter);
-  const selectedSource = db.select({ platform: sourceItems.platform, sourceProvider: sourceItems.sourceProvider, upstreamId: sourceItems.upstreamId, authorId: sourceItems.authorId, authorName: sourceItems.authorName, authorHandle: sourceItems.authorHandle, avatarUrl: sourceItems.avatarUrl }).from(sourceItems).where(and(
-    eq(sourceItems.itemId, items.id),
-    filter.platform ? eq(sourceItems.platform, filter.platform) : undefined,
-    selected.length ? sql`exists (select 1 from item_matches selected_match
-      where selected_match.source_item_id = ${sourceItems.id}
-        and ${inArray(sql`selected_match.monitor_id`, selected)}
-        and selected_match.retention_status = 'kept')` : undefined,
-  )).orderBy(sql`case when ${sourceItems.platform} = ${items.platform} and ${sourceItems.upstreamId} = ${items.upstreamId} then 0 else 1 end`, sourceItems.firstSeenAt)
-    .limit(1).as("selected_source");
-  const selectedMatch = db.select({ score: itemMatches.relevanceScore, reason: itemMatches.retentionReason, source: itemMatches.retentionSource })
+  // Pick one kept match first. Ordering sources independently could show
+  // a different platform's author next to the winning monitor's score.
+  const selectedMatch = db.select({ sourceItemId: itemMatches.sourceItemId, score: itemMatches.relevanceScore, reason: itemMatches.retentionReason, source: itemMatches.retentionSource })
     .from(itemMatches).where(and(eq(itemMatches.itemId, items.id), eq(itemMatches.retentionStatus, "kept"),
       selected.length ? selectedMatchScope(filter, "item_matches") : sql`false`))
-    .orderBy(sql`${itemMatches.relevanceScore} desc nulls last`, itemMatches.monitorId).limit(1).as("selected_match");
+    .orderBy(...(selected.length > 1 ? [sql`${itemMatches.relevanceScore} desc nulls last`, itemMatches.monitorId] : []))
+    .limit(1).as("selected_match");
+  const selectedSource = db.select({
+    platform: sourceItems.platform, sourceProvider: sourceItems.sourceProvider, upstreamId: sourceItems.upstreamId,
+    authorId: sourceItems.authorId, authorName: sourceItems.authorName, authorHandle: sourceItems.authorHandle,
+    avatarUrl: sourceItems.avatarUrl,
+  }).from(sourceItems).where(and(
+    eq(sourceItems.itemId, items.id),
+    filter.platform ? eq(sourceItems.platform, filter.platform) : undefined,
+    selected.length ? eq(sourceItems.id, selectedMatch.sourceItemId) : undefined,
+  )).orderBy(...(selected.length ? [] : [
+    sql`case when ${sourceItems.platform} = ${items.platform} and ${sourceItems.upstreamId} = ${items.upstreamId} then 0 else 1 end`,
+    sourceItems.firstSeenAt, sourceItems.id,
+  ])).limit(1).as("selected_source");
   const readerPlatform = sql<PlatformType>`coalesce(${selectedSource.platform}, ${items.platform})`;
   const score = sql<number | null>`coalesce(${selectedMatch.score}, ${items.informationValueScore}, ${items.relevanceScore})`;
   // Keep complete inputs where reader rules still need them. Classified long
@@ -152,8 +135,6 @@ function readerItemSelection(filter: ItemFilter) {
     editorialReason: items.editorialReason,
     eventId: eventItems.eventId,
     eventDate: contentEvents.activityAt,
-    eventRevision: contentEvents.revision,
-    eventChange: contentEvents.latestChange,
     eventPreferredItemId: sql<string | null>`(select d.item_id from event_developments d
       where d.event_id = ${contentEvents.id} and d.event_revision = ${contentEvents.revision}
         and ${contentEvents.revision} > 1 limit 1)`,
@@ -162,21 +143,32 @@ function readerItemSelection(filter: ItemFilter) {
     retentionReason: sql<string | null>`coalesce(${selectedMatch.reason}, ${items.retentionReason})`,
     relevanceScore: score,
     retentionSource: sql<string | null>`coalesce(${selectedMatch.source}, ${items.retentionSource})`,
-    contentHtml: sql<string | null>`case when ${needsRuleInput} or left(btrim(${items.contentHtml}), 1) = '{'
-      then ${items.contentHtml} else null end`,
+    // Only the legacy score fallback inspects HTML length. Quotes and full-text
+    // badges belong to visible cards, so avoid detoasting HTML while ranking.
+    contentHtml: sql<string | null>`case when ${score} is null then ${items.contentHtml} end`,
     canonicalUrl: items.canonicalUrl,
     publishedAt: items.publishedAt,
   };
-  return { selected, selectedSource, selectedMatch, fields };
+  const readerHtml = sql<string | null>`case when ${needsRuleInput} or left(btrim(${items.contentHtml}), 1) = '{'
+    then ${items.contentHtml} end`;
+  return { selected, selectedSource, selectedMatch, fields, readerHtml };
+}
+
+function readerOrder(filter: ItemFilter) {
+  const order = filter.changesOnly || filter.followedOnly ? [desc(contentEvents.activityAt)]
+    : filter.featuredOnly ? [desc(featuredScore(filter))] : [];
+  return [...order, desc(items.publishedAt), desc(items.id)];
 }
 
 /** Read full documents or the fields needed to display reader cards. */
 export async function getItems(filter: ItemFilter = {}, projection: "full" | "reader" = "full") {
   const conditions = itemConditions(filter);
-  const { selected, selectedSource, selectedMatch, fields } = readerItemSelection(filter);
+  const { selected, selectedSource, selectedMatch, fields, readerHtml } = readerItemSelection(filter);
   const query = db
     .select({
       ...fields,
+      eventRevision: contentEvents.revision,
+      eventChange: contentEvents.latestChange,
       sourceProvider: sql<string | null>`coalesce(
         ${selectedSource.sourceProvider},
         ${items.sourceProvider}
@@ -205,7 +197,7 @@ export async function getItems(filter: ItemFilter = {}, projection: "full" | "re
       bodyText: projection === "full" ? items.bodyText : fields.bodyText,
       readRevision: eventReaderStates.readRevision,
       followed: eventReaderStates.followed,
-      contentHtml: projection === "full" ? items.contentHtml : fields.contentHtml,
+      contentHtml: projection === "full" ? items.contentHtml : readerHtml,
       hasFullText: sql<boolean>`nullif(btrim(${items.contentHtml}), '') is not null`,
       contentProvider: items.contentProvider,
       contentFetchStatus: items.contentFetchStatus,
@@ -236,13 +228,13 @@ export async function getItems(filter: ItemFilter = {}, projection: "full" | "re
       )`,
     })
     .from(items)
-    .leftJoinLateral(selectedSource, sql`true`)
     .leftJoinLateral(selectedMatch, sql`true`)
+    .leftJoinLateral(selectedSource, sql`true`)
     .leftJoin(eventItems, eq(eventItems.itemId, items.id))
     .leftJoin(contentEvents, eq(contentEvents.id, eventItems.eventId))
     .leftJoin(eventReaderStates, eq(eventReaderStates.eventId, contentEvents.id))
     .where(conditions.length ? and(...conditions)! : sql`1=1`)
-    .orderBy(...(filter.changesOnly || filter.followedOnly ? [desc(contentEvents.activityAt), desc(items.publishedAt)] : filter.featuredOnly ? [desc(featuredScore(filter)), desc(items.publishedAt)] : [desc(items.publishedAt)]))
+    .orderBy(...readerOrder(filter))
     .offset(filter.offset ?? 0);
   return filter.eventIds?.length && filter.limit === undefined ? query : query.limit(filter.limit ?? 50);
 }
@@ -251,26 +243,47 @@ export function getReaderItems(filter: ItemFilter = {}) {
   return getItems(filter, "reader");
 }
 
+/** Bounded platform window, including documents still waiting for an event. */
+export function getReaderCandidates(filter: ItemFilter, limit: number) {
+  const { selectedSource, selectedMatch, fields } = readerItemSelection(filter);
+  return db.select(fields).from(items)
+    .leftJoinLateral(selectedMatch, sql`true`)
+    .leftJoinLateral(selectedSource, sql`true`)
+    .leftJoin(eventItems, eq(eventItems.itemId, items.id))
+    .leftJoin(contentEvents, eq(contentEvents.id, eventItems.eventId))
+    .leftJoin(eventReaderStates, eq(eventReaderStates.eventId, contentEvents.id))
+    .where(and(...itemConditions(filter)))
+    .orderBy(...readerOrder(filter)).limit(limit);
+}
+
 /** Rank with reader inputs only; hydrate display fields after selecting the page. */
 export function getReaderEventCandidates(filter: ItemFilter, limit: number, afterId?: string) {
-  const window = db.select({ id: items.id }).from(items)
-    .where(and(...itemConditions(filter), afterId ? gt(items.id, afterId) : undefined))
-    .orderBy(asc(items.id)).limit(limit).as("member_window");
-  const { selectedSource, selectedMatch, fields } = readerItemSelection(filter);
-  return db.select(fields).from(window).innerJoin(items, eq(items.id, window.id))
-    .leftJoinLateral(selectedSource, sql`true`)
-    .leftJoinLateral(selectedMatch, sql`true`)
-    .innerJoin(eventItems, eq(eventItems.itemId, items.id))
+  // Limit identities before the lateral lookups. A late-page bitmap plan
+  // can otherwise resolve every remaining source before sorting the page.
+  // Seek on membership itself so the member index starts at the cursor.
+  // The document join can be pruned unless a filter needs its fields.
+  const window = db.select({ id: eventItems.itemId, eventId: eventItems.eventId }).from(eventItems)
     .innerJoin(contentEvents, eq(contentEvents.id, eventItems.eventId))
+    .leftJoin(eventReaderStates, eq(eventReaderStates.eventId, contentEvents.id))
+    .leftJoin(items, eq(items.id, eventItems.itemId))
+    .where(and(...itemConditions(filter, eventItems.itemId), afterId ? gt(eventItems.itemId, afterId) : undefined))
+    .orderBy(asc(eventItems.itemId)).limit(limit).as("member_window");
+  const { selectedSource, selectedMatch, fields } = readerItemSelection(filter);
+  return db.select({ ...fields, eventId: window.eventId }).from(window)
+    .innerJoin(items, eq(items.id, window.id))
+    .innerJoin(contentEvents, eq(contentEvents.id, window.eventId))
+    .leftJoinLateral(selectedMatch, sql`true`)
+    .leftJoinLateral(selectedSource, sql`true`)
     .orderBy(asc(items.id));
 }
 
 /** Page event identities before reading members: duplicates cannot consume the page. */
 export async function getReaderEventIds(filter: ItemFilter, limit: number, offset: number) {
-  return db.select({ id: contentEvents.id }).from(items)
-    .innerJoin(eventItems, eq(eventItems.itemId, items.id))
+  return db.select({ id: contentEvents.id }).from(eventItems)
     .innerJoin(contentEvents, eq(contentEvents.id, eventItems.eventId))
-    .where(and(...itemConditions(filter)))
+    .leftJoin(eventReaderStates, eq(eventReaderStates.eventId, contentEvents.id))
+    .leftJoin(items, eq(items.id, eventItems.itemId))
+    .where(and(...itemConditions(filter, eventItems.itemId)))
     .groupBy(contentEvents.id, contentEvents.activityAt)
     .orderBy(desc(contentEvents.activityAt), desc(contentEvents.id))
     .limit(limit).offset(offset);
@@ -287,6 +300,9 @@ export async function countItems(filter: Omit<ItemFilter, "limit" | "offset"> = 
   const [row] = await db
     .select({ count: sql<number>`count(*)::int` })
     .from(items)
+    .leftJoin(eventItems, eq(eventItems.itemId, items.id))
+    .leftJoin(contentEvents, eq(contentEvents.id, eventItems.eventId))
+    .leftJoin(eventReaderStates, eq(eventReaderStates.eventId, contentEvents.id))
     .where(conditions.length ? and(...conditions)! : sql`1=1`);
   return Number(row?.count ?? 0);
 }
@@ -411,23 +427,30 @@ export async function getConnectors() {
   return db.select().from(connectors).orderBy(connectors.platform);
 }
 
-/**
- * Aggregate the content-processing pipeline from data that is still connected
- * to at least one monitor. This keeps the dashboard aligned with the reader and
- * avoids counting orphaned rows left behind after a monitor is deleted.
- */
-export async function getContentPipelineStats() {
-  const activeItem = sql`exists (
-    select 1
-    from ${itemMatches}
-    where ${itemMatches.itemId} = ${items.id}
-  )`;
-  const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
-  const queued = and(eq(items.analysisStatus, "pending"), automaticAnalysisCondition(
-    Math.max(1, Number(process.env.CONTENT_RETRY_MAX_ATTEMPTS) || 5), since,
-  ))!;
+function pipelineConditions() {
+  const activeItem = sql`exists (select 1 from ${itemMatches} where ${itemMatches.itemId} = ${items.id})`;
+  const queued = pendingAnalysisCondition(Math.max(1, Number(process.env.CONTENT_RETRY_MAX_ATTEMPTS) || 5));
   const unqueued = sql`${items.analysisStatus} not in ('success', 'partial', 'failed') and not (${queued})`;
+  return { activeItem, queued, unqueued, projectionPending: projectionPendingCondition() };
+}
 
+/** The reader needs document counts only. Avoid dashboard joins, HTML and run history. */
+export async function getReaderPipelineSummary() {
+  const { activeItem, queued, unqueued, projectionPending } = pipelineConditions();
+  const [row] = await db.select({
+    total: sql<number>`count(*)::int`,
+    analysisPending: sql<number>`count(*) filter (where ${queued})::int`,
+    analysisUnqueued: sql<number>`count(*) filter (where ${unqueued})::int`,
+    analysisFailed: sql<number>`count(*) filter (where ${items.analysisStatus} = 'failed')::int`,
+    projectionPending: sql<number>`count(*) filter (where ${projectionPending})::int`,
+  }).from(items).leftJoin(eventItems, eq(eventItems.itemId, items.id)).where(activeItem);
+  return row;
+}
+
+/** Dashboard breakdowns count one document per platform and one job per original. */
+export async function getContentPipelineStats() {
+  const { activeItem, queued, unqueued, projectionPending } = pipelineConditions();
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
   const [platforms, newItemsRows, runRows] = await Promise.all([
     db
       .select({
@@ -439,13 +462,7 @@ export async function getContentPipelineStats() {
         analysisFailed: sql<number>`count(distinct case when ${items.analysisStatus} = 'failed' then ${items.id} end)::int`,
         analysisPending: sql<number>`count(distinct case when ${queued} then ${items.id} end)::int`,
         analysisUnqueued: sql<number>`count(distinct case when ${unqueued} then ${items.id} end)::int`,
-        projectionPending: sql<number>`count(distinct case when exists (
-          select 1 from item_matches im where im.item_id = ${items.id} and im.retention_status = 'kept'
-        ) and (${items.analysisStatus} <> 'pending' or ${items.analysisVersion} is null
-          or ${items.contentRevision} > 1 or ${eventItems.itemId} is not null)
-          and (${eventItems.itemId} is null or ${eventItems.sourceRevision} <> ${items.contentRevision}
-          or ${eventItems.signalFingerprint} is distinct from case when ${items.eventSignal} is not null then md5(${items.eventSignal}::text) end)
-          then ${items.id} end)::int`,
+        projectionPending: sql<number>`count(distinct case when ${projectionPending} then ${items.id} end)::int`,
         explained: sql<number>`count(distinct case when nullif(btrim(coalesce(${items.editorialReason}, case when ${items.retentionSource} = 'model' then ${items.retentionReason} end)), '') is not null and ${items.informationValueScore} is not null then ${items.id} end)::int`,
         withFullText: sql<number>`count(distinct case when nullif(btrim(${items.contentHtml}), '') is not null then ${items.id} end)::int`,
         fallbackFullText: sql<number>`count(distinct case when nullif(btrim(${items.contentHtml}), '') is not null and ${items.contentProvider} in ('direct', 'wechat_download_api') then ${items.id} end)::int`,

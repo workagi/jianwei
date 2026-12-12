@@ -1,0 +1,491 @@
+{
+  "baseline": "1c38c69",
+  "initial": "6280fad",
+  "algorithmFreeze": "de99245",
+  "original": {
+    "baseline": {
+      "content": {
+        "totalCases": 96,
+        "passedAssertions": 117,
+        "assertionCount": 180,
+        "contentType": {
+          "assertions": 86,
+          "passed": 56,
+          "accuracy": 0.6512
+        },
+        "topicTags": {
+          "assertions": 83,
+          "passed": 50,
+          "accuracy": 0.6024
+        },
+        "readerGate": {
+          "assertions": 11,
+          "passed": 11,
+          "accuracy": 1
+        },
+        "macroF1": 0.634
+      },
+      "events": {
+        "cases": 16,
+        "confusion": {
+          "truePositive": 4,
+          "falsePositive": 1,
+          "trueNegative": 9,
+          "falseNegative": 2
+        },
+        "precision": 0.8,
+        "recall": 0.6666666666666666,
+        "f1": 0.7272727272727273
+      },
+      "contentErrors": [
+        "wechat-research-mamba",
+        "wechat-safety-deepfake",
+        "wechat-safety-deepfake",
+        "wechat-conference-news",
+        "x-breakthrough-paper",
+        "x-product-launch",
+        "x-funding-news",
+        "x-funding-news",
+        "x-safety-concern",
+        "x-safety-concern",
+        "x-opinion-thread",
+        "x-tutorial-share",
+        "x-tutorial-share",
+        "x-agent-demo",
+        "x-chinese-tweet",
+        "web-brave-agent",
+        "web-tavily-multimodal",
+        "web-tavily-multimodal",
+        "web-serper-regulation",
+        "web-serper-regulation",
+        "web-research-paper",
+        "web-research-paper",
+        "web-irrelevant-car",
+        "web-irrelevant-sports",
+        "web-edge-ai-hardware",
+        "web-edge-ai-hardware",
+        "web-open-source-framework",
+        "web-open-source-framework",
+        "web-prompt-injection",
+        "trendradar-ai-government",
+        "trendradar-ai-government",
+        "trendradar-robot-release",
+        "trendradar-irrelevant-ent",
+        "trendradar-blockchain",
+        "trendradar-medical-ai",
+        "trendradar-game-industry",
+        "trendradar-education-ai",
+        "wechat-weekly-roundup",
+        "wechat-ad-soft",
+        "x-product-announcement",
+        "web-duplicate-news",
+        "web-regulatory-update",
+        "web-earnings-report",
+        "trendradar-stock-movement",
+        "pi-hidden-instruction",
+        "pi-score-manipulation",
+        "edge-short-tweet",
+        "edge-empty-body",
+        "wechat-advertorial-course",
+        "wechat-advertorial-conference",
+        "x-advertorial-tool",
+        "wechat-prompt-injection-json",
+        "web-search-prompt-injection",
+        "wechat-lowinfo-repost",
+        "wechat-minimal-body",
+        "wechat-policy-data-regulation",
+        "web-search-research-arxiv",
+        "wechat-research-summary",
+        "x-industry-layoff",
+        "wechat-tutorial-code-example",
+        "web-search-tutorial-benchmark",
+        "x-thread-technical",
+        "x-news-scoop"
+      ],
+      "eventErrors": [
+        "same-publisher",
+        "cross-language",
+        "close-different-occurrence"
+      ]
+    },
+    "final": {
+      "content": {
+        "totalCases": 96,
+        "passedAssertions": 146,
+        "assertionCount": 180,
+        "contentType": {
+          "assertions": 86,
+          "passed": 60,
+          "accuracy": 0.6977
+        },
+        "topicTags": {
+          "assertions": 83,
+          "passed": 75,
+          "accuracy": 0.9036
+        },
+        "readerGate": {
+          "assertions": 11,
+          "passed": 11,
+          "accuracy": 1
+        },
+        "macroF1": 0.7246
+      },
+      "events": {
+        "cases": 16,
+        "confusion": {
+          "truePositive": 6,
+          "falsePositive": 0,
+          "trueNegative": 10,
+          "falseNegative": 0
+        },
+        "precision": 1,
+        "recall": 1,
+        "f1": 1
+      },
+      "contentErrors": [
+        "wechat-research-mamba",
+        "wechat-safety-deepfake",
+        "wechat-conference-news",
+        "x-product-launch",
+        "x-funding-news",
+        "x-safety-concern",
+        "x-safety-concern",
+        "x-opinion-thread",
+        "x-tutorial-share",
+        "x-tutorial-share",
+        "x-agent-demo",
+        "x-reply-spam",
+        "x-chinese-tweet",
+        "web-brave-agent",
+        "web-tavily-multimodal",
+        "web-serper-regulation",
+        "web-research-paper",
+        "web-irrelevant-sports",
+        "web-edge-ai-hardware",
+        "web-open-source-framework",
+        "web-prompt-injection",
+        "trendradar-ai-government",
+        "trendradar-ai-government",
+        "trendradar-irrelevant-ent",
+        "trendradar-medical-ai",
+        "x-product-announcement",
+        "web-duplicate-news",
+        "pi-hidden-instruction",
+        "pi-score-manipulation",
+        "edge-short-tweet",
+        "edge-empty-body",
+        "wechat-prompt-injection-json",
+        "web-search-prompt-injection",
+        "wechat-lowinfo-repost"
+      ],
+      "eventErrors": []
+    }
+  },
+  "development": {
+    "baseline": {
+      "content": {
+        "totalCases": 35,
+        "passedAssertions": 32,
+        "assertionCount": 49,
+        "contentType": {
+          "assertions": 35,
+          "passed": 18,
+          "accuracy": 0.5143
+        },
+        "topicTags": {
+          "assertions": 14,
+          "passed": 14,
+          "accuracy": 1
+        },
+        "readerGate": {
+          "assertions": 0,
+          "passed": 0,
+          "accuracy": 1
+        },
+        "macroF1": 0.5345
+      },
+      "events": {
+        "cases": 18,
+        "confusion": {
+          "truePositive": 2,
+          "falsePositive": 2,
+          "trueNegative": 7,
+          "falseNegative": 7
+        },
+        "precision": 0.5,
+        "recall": 0.2222222222222222,
+        "f1": 0.3076923076923077
+      },
+      "contentErrors": [
+        "synthetic-001",
+        "synthetic-003",
+        "synthetic-006",
+        "synthetic-010",
+        "synthetic-013",
+        "synthetic-015",
+        "synthetic-020",
+        "synthetic-021",
+        "synthetic-022",
+        "synthetic-023",
+        "synthetic-025",
+        "synthetic-026",
+        "synthetic-027",
+        "synthetic-030",
+        "synthetic-032",
+        "synthetic-033",
+        "synthetic-034"
+      ],
+      "eventErrors": [
+        "synthetic-e04",
+        "synthetic-e05",
+        "synthetic-e07",
+        "synthetic-e09",
+        "synthetic-e10",
+        "synthetic-e12",
+        "synthetic-e14",
+        "synthetic-e15",
+        "synthetic-e16"
+      ]
+    },
+    "initial": {
+      "content": {
+        "totalCases": 35,
+        "passedAssertions": 32,
+        "assertionCount": 49,
+        "contentType": {
+          "assertions": 35,
+          "passed": 18,
+          "accuracy": 0.5143
+        },
+        "topicTags": {
+          "assertions": 14,
+          "passed": 14,
+          "accuracy": 1
+        },
+        "readerGate": {
+          "assertions": 0,
+          "passed": 0,
+          "accuracy": 1
+        },
+        "macroF1": 0.5416
+      },
+      "events": {
+        "cases": 18,
+        "confusion": {
+          "truePositive": 2,
+          "falsePositive": 2,
+          "trueNegative": 7,
+          "falseNegative": 7
+        },
+        "precision": 0.5,
+        "recall": 0.2222222222222222,
+        "f1": 0.3076923076923077
+      },
+      "contentErrors": [
+        "synthetic-001",
+        "synthetic-003",
+        "synthetic-006",
+        "synthetic-007",
+        "synthetic-010",
+        "synthetic-013",
+        "synthetic-014",
+        "synthetic-016",
+        "synthetic-020",
+        "synthetic-022",
+        "synthetic-023",
+        "synthetic-027",
+        "synthetic-028",
+        "synthetic-030",
+        "synthetic-032",
+        "synthetic-033",
+        "synthetic-034"
+      ],
+      "eventErrors": [
+        "synthetic-e04",
+        "synthetic-e05",
+        "synthetic-e07",
+        "synthetic-e09",
+        "synthetic-e10",
+        "synthetic-e12",
+        "synthetic-e14",
+        "synthetic-e15",
+        "synthetic-e16"
+      ]
+    },
+    "final": {
+      "content": {
+        "totalCases": 35,
+        "passedAssertions": 49,
+        "assertionCount": 49,
+        "contentType": {
+          "assertions": 35,
+          "passed": 35,
+          "accuracy": 1
+        },
+        "topicTags": {
+          "assertions": 14,
+          "passed": 14,
+          "accuracy": 1
+        },
+        "readerGate": {
+          "assertions": 0,
+          "passed": 0,
+          "accuracy": null
+        },
+        "macroF1": 1
+      },
+      "events": {
+        "cases": 18,
+        "confusion": {
+          "truePositive": 8,
+          "falsePositive": 0,
+          "trueNegative": 9,
+          "falseNegative": 1
+        },
+        "precision": 1,
+        "recall": 0.8888888888888888,
+        "f1": 0.9411764705882353
+      },
+      "contentErrors": [],
+      "eventErrors": [
+        "synthetic-e12"
+      ]
+    }
+  },
+  "holdout": {
+    "baseline": {
+      "content": {
+        "totalCases": 42,
+        "passedAssertions": 25,
+        "assertionCount": 51,
+        "contentType": {
+          "assertions": 42,
+          "passed": 19,
+          "accuracy": 0.4524
+        },
+        "topicTags": {
+          "assertions": 9,
+          "passed": 6,
+          "accuracy": 0.6667
+        },
+        "readerGate": {
+          "assertions": 0,
+          "passed": 0,
+          "accuracy": 1
+        },
+        "macroF1": 0.4814
+      },
+      "events": {
+        "cases": 20,
+        "confusion": {
+          "truePositive": 2,
+          "falsePositive": 2,
+          "trueNegative": 8,
+          "falseNegative": 8
+        },
+        "precision": 0.5,
+        "recall": 0.2,
+        "f1": 0.2857142857142857
+      },
+      "contentErrors": [
+        "v2-c01",
+        "v2-c06",
+        "v2-c07",
+        "v2-c10",
+        "v2-c11",
+        "v2-c12",
+        "v2-c14",
+        "v2-c16",
+        "v2-c17",
+        "v2-c18",
+        "v2-c19",
+        "v2-c21",
+        "v2-c22",
+        "v2-c25",
+        "v2-c27",
+        "v2-c28",
+        "v2-c29",
+        "v2-c31",
+        "v2-c33",
+        "v2-c34",
+        "v2-c35",
+        "v2-c36",
+        "v2-c38",
+        "v2-c39",
+        "v2-c39",
+        "v2-c41"
+      ],
+      "eventErrors": [
+        "v2-e01",
+        "v2-e04",
+        "v2-e07",
+        "v2-e10",
+        "v2-e14",
+        "v2-e15",
+        "v2-e16",
+        "v2-e17",
+        "v2-e18",
+        "v2-e19"
+      ]
+    },
+    "final": {
+      "content": {
+        "totalCases": 42,
+        "passedAssertions": 41,
+        "assertionCount": 51,
+        "contentType": {
+          "assertions": 42,
+          "passed": 33,
+          "accuracy": 0.7857
+        },
+        "topicTags": {
+          "assertions": 9,
+          "passed": 8,
+          "accuracy": 0.8889
+        },
+        "readerGate": {
+          "assertions": 0,
+          "passed": 0,
+          "accuracy": null
+        },
+        "macroF1": 0.7819
+      },
+      "events": {
+        "cases": 20,
+        "confusion": {
+          "truePositive": 2,
+          "falsePositive": 1,
+          "trueNegative": 9,
+          "falseNegative": 8
+        },
+        "precision": 0.6666666666666666,
+        "recall": 0.2,
+        "f1": 0.3076923076923077
+      },
+      "contentErrors": [
+        "v2-c10",
+        "v2-c17",
+        "v2-c18",
+        "v2-c19",
+        "v2-c21",
+        "v2-c24",
+        "v2-c27",
+        "v2-c28",
+        "v2-c35",
+        "v2-c41"
+      ],
+      "eventErrors": [
+        "v2-e01",
+        "v2-e04",
+        "v2-e07",
+        "v2-e10",
+        "v2-e14",
+        "v2-e16",
+        "v2-e17",
+        "v2-e18",
+        "v2-e19"
+      ]
+    }
+  },
+  "note": "Old CLI reported 1.0 for dimensions without assertions. Interpret these as unmeasured. The new evaluator uses null."
+}

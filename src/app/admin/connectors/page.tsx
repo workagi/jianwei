@@ -10,6 +10,7 @@ import { SummarySettings } from "@/components/admin-summary";
 import { TrendRadarInterestsManager } from "@/components/admin-trendradar-interests";
 import { TrendRadarSourcesManager } from "@/components/admin-trendradar-sources";
 import { ADMIN_COOKIE, pageCookieOk } from "@/lib/auth";
+import { loadAdminPipelineRuntime } from "@/lib/admin-pipeline-runtime";
 import { loadContentPipelineView } from "@/lib/content-pipeline";
 import { loadAdminCredentialStatus, loadAdminMonitors } from "@/lib/reader-data";
 import { SOURCE_PROVIDER_DESCRIPTORS } from "@/sources/registry";
@@ -27,11 +28,12 @@ export default async function ConnectorsPage() {
     );
   }
 
-  const [{ monitors }, credentialStatus, pipelineView, xaiStatus] = await Promise.all([
+  const [{ monitors }, credentialStatus, pipelineView, xaiStatus, pipelineRuntime] = await Promise.all([
     loadAdminMonitors(),
     loadAdminCredentialStatus(),
     loadContentPipelineView(),
     getXaiOAuthStatus(),
+    loadAdminPipelineRuntime(),
   ]);
   const wechatCollected = monitors.some((monitor) => monitor.platform === "wechat" && monitor.health === "正常");
   const trendRadarHealthy = monitors.some((monitor) => monitor.platform === "trendradar" && monitor.health === "正常");
@@ -106,7 +108,7 @@ export default async function ConnectorsPage() {
         </div>
       </section>
 
-      <AdminContentPipeline view={pipelineView} />
+      <AdminContentPipeline view={pipelineView} runtime={pipelineRuntime} />
       <AdminModelUsage />
 
       <WechatContentSettings

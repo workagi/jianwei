@@ -20,10 +20,24 @@ describe("event quality evaluation", () => {
     expect(report.scope).toBe("pairwise_event_identity");
     expect(report.provenance).toEqual({ observed: 3, synthetic: 0 });
     expect(report.signalOrigins).toEqual({ annotated: 3, model: 0 });
-    // Without extracted identity, the same publisher's different-language titles still do not match.
+    // Without model signals, a same-publisher translation still needs the exact version.
     const titleOnly = cases.map(row => ({ ...row, a: { ...row.a, eventSignal: undefined }, b: { ...row.b, eventSignal: undefined } }));
-    expect(evaluateEventPairs(titleOnly).failures.map(row => row.id)).toEqual(["official-bilingual-45"]);
+    expect(evaluateEventPairs(titleOnly).failures).toEqual([]);
   });
+  it("guards false merges and missed matches independently on both development sets", () => {
+    for (const [name, total, allowedMisses] of [
+      ["event-pairs.example.jsonl", 16, 0],
+      ["quality/development/events.synthetic.jsonl", 18, 1],
+    ] as const) {
+      const data = readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
+      const rows = parseEventEvaluationCases(data.trim().split("\n").map(line => JSON.parse(line)));
+      const report = evaluateEventPairs(rows);
+      expect(report.cases).toBe(total);
+      expect(report.confusion.falsePositive).toBe(0);
+      expect(report.confusion.falseNegative).toBeLessThanOrEqual(allowedMisses);
+    }
+  });
+
   it("reports false merges separately from missed merges", () => {
     const different = { ...pair("base").b, title: "地方政府出台城市交通管理新规" };
     const report = evaluateEventPairs([

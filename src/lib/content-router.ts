@@ -69,19 +69,22 @@ export function buildContentRouteOutcome(
   attempt: SummaryAttemptResult,
   processedAt = new Date(),
 ): ContentRouteOutcome {
-  const fallback = deriveItemClassification({
-    platform: item.platform,
-    authorName: item.authorName ?? null,
-    authorHandle: item.authorHandle ?? null,
-    title: item.title ?? null,
-    bodyText: item.text,
-    aiSummary: attempt.summary ?? null,
-  });
-  const modelType = normalizeContentType(attempt.contentType);
-  const modelTags = normalizeTopicTags(attempt.topicTags);
-  const completeModelClassification = Boolean(modelType) && modelTags.length > 0;
-  const contentType = modelType ?? fallback.contentType;
-  const topicTags = modelTags.length ? modelTags : fallback.topicTags;
+  let contentType = normalizeContentType(attempt.contentType);
+  let topicTags = normalizeTopicTags(attempt.topicTags);
+  const completeModelClassification = Boolean(contentType) && topicTags.length > 0;
+  // A complete model result needs no second pass over the article.
+  if (!contentType || !topicTags.length) {
+    const fallback = deriveItemClassification({
+      platform: item.platform,
+      authorName: item.authorName ?? null,
+      authorHandle: item.authorHandle ?? null,
+      title: item.title ?? null,
+      bodyText: item.text,
+      aiSummary: attempt.summary ?? null,
+    });
+    contentType ??= fallback.contentType;
+    if (!topicTags.length) topicTags = fallback.topicTags;
+  }
   const retention = deriveRetentionDecision({
     item,
     contentType,
@@ -96,6 +99,8 @@ export function buildContentRouteOutcome(
   let status: ContentAnalysisStatus;
   if (attempt.status === "success" && attempt.summary) {
     status = completeModelClassification && completeModelRetention && completeDisplayTitle ? "success" : "partial";
+  } else if (attempt.status === "deferred") {
+    status = "pending";
   } else if (attempt.status === "disabled") {
     status = "disabled";
   } else if (attempt.status === "skipped") {

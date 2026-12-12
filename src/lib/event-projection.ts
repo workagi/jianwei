@@ -1,77 +1,61 @@
-import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, gte, sql } from "drizzle-orm";
 import { db } from "@/db";
+import { eventFingerprint, keptDocument, projectionPendingCondition } from "@/db/analysis-queue";
 import { contentEvents, eventItems, eventDevelopments, eventReaderStates, items } from "@/db/schema";
-import { canJoinEventGroup, type ClusterableReaderItem } from "@/lib/content-clustering";
-import { canJoinEventStory, developmentInputs, selectFreshDevelopments, type DevelopmentHistory } from "@/lib/event-changes";
+import { planEventAssignments, type EventCandidate } from "./event-assignment";
+import { developmentInputs, selectFreshDevelopments, type DevelopmentHistory } from "@/lib/event-changes";
 import { htmlDocumentText } from "@/lib/document-text";
 import { isSummaryEnabled } from "@/lib/summarizer";
 
-export const EVENT_RULE_VERSION = "v7-progress-worklist";
-export const EVENT_PROJECTION_BATCH_SIZE = 200;
-export interface EventCandidate extends ClusterableReaderItem { eventId?: string; manual?: boolean }
+export { planEventAssignments, type EventCandidate };
 
-/** Existing identities, including manual assignments, are never changed by automatic refresh. */
-export function planEventAssignments(candidates: EventCandidate[]): Array<{ itemId: string; eventId: string; title: string }> {
-  const groups = new Map<string, EventCandidate[]>();
-  for (const item of candidates) {
-    if (!item.eventId) continue;
-    const group = groups.get(item.eventId) ?? [];
-    group.push(item);
-    groups.set(item.eventId, group);
-  }
-  const assignments: Array<{ itemId: string; eventId: string; title: string }> = [];
-  for (const item of [...candidates].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id))) {
-    if (item.eventId) continue;
-    const match = [...groups].find(([, members]) => canJoinEventGroup(members, item))
-      ?? [...groups].find(([, members]) => canJoinEventStory([...members].sort((a, b) => a.date.localeCompare(b.date))[0], item));
-    const eventId = match?.[0] ?? randomUUID();
-    const members = groups.get(eventId) ?? [];
-    members.push(item);
-    groups.set(eventId, members);
-    assignments.push({ itemId: item.id, eventId, title: members[0].title });
-  }
-  return assignments;
+export const EVENT_RULE_VERSION = "v8-release-identity";
+export const EVENT_PROJECTION_BATCH_SIZE = 200;
+
+export interface EventProjectionBatch {
+  /** Includes revisions and signal changes on previously assigned documents. */
+  processed: number;
+  assigned: number;
+  busy: boolean;
+}
+
+/** Keep the original count of new assignments for callers outside the worker. */
+export async function refreshEventProjection(now = new Date()): Promise<number> {
+  return (await refreshEventProjectionBatch(now)).assigned;
 }
 
 /** Bounded background work. No model calls and no dependence on a reader request. */
-export async function refreshEventProjection(now = new Date()): Promise<number> {
+export async function refreshEventProjectionBatch(now = new Date()): Promise<EventProjectionBatch> {
   const waitForAnalysis = isSummaryEnabled();
   return db.transaction(async (tx) => {
     const lock = await tx.execute<{ locked: boolean }>(sql`select pg_try_advisory_xact_lock(hashtext('jianwei:event-projection')) as locked`);
-    if (!lock[0]?.locked) return 0;
-    // A database fingerprint is only a processing checkpoint, not an integrity guarantee.
-    const fingerprint = sql<string | null>`case when ${items.eventSignal} is not null then md5(${items.eventSignal}::text) end`;
-    const kept = sql`exists (select 1 from item_matches im where im.item_id = ${items.id} and im.retention_status = 'kept')`;
+    if (!lock[0]?.locked) return { processed: 0, assigned: 0, busy: true };
     const rows = await tx.select({
       id: items.id, platform: items.platform, source: items.authorName,
       title: items.title, translatedTitle: items.translatedTitle, excerpt: items.aiSummary,
       tags: items.topicTags, score: items.informationValueScore, reason: items.editorialReason,
       date: items.publishedAt, eventId: eventItems.eventId, manual: eventItems.manual,
       bodyText: items.bodyText, contentHtml: items.contentHtml, sourceRevision: items.contentRevision,
-      eventSignal: items.eventSignal, fingerprint,
+      eventSignal: items.eventSignal, fingerprint: eventFingerprint,
       followed: eventReaderStates.followed,
       projectedRevision: eventItems.sourceRevision, discoveredAt: items.createdAt, observedAt: items.contentObservedAt,
       changeKind: sql<string | null>`(select change_kind from item_revisions r where r.item_id = ${items.id} and r.revision = ${items.contentRevision})`,
     }).from(items).leftJoin(eventItems, eq(items.id, eventItems.itemId))
       .leftJoin(eventReaderStates, eq(eventReaderStates.eventId, eventItems.eventId))
-      // Newly queued first versions wait for analysis before receiving a stable event identity.
-      .where(and(kept, sql`(${!waitForAnalysis} or ${items.analysisStatus} <> 'pending' or ${items.analysisVersion} is null
-        or ${items.contentRevision} > 1 or ${eventItems.itemId} is not null)`, sql`(${eventItems.itemId} is null or ${eventItems.sourceRevision} <> ${items.contentRevision}
-        or ${eventItems.signalFingerprint} is distinct from ${fingerprint})`))
+      .where(projectionPendingCondition(waitForAnalysis))
       .orderBy(asc(items.contentObservedAt), asc(items.id)).limit(EVENT_PROJECTION_BATCH_SIZE).for("share", { of: items });
-    if (!rows.length) return 0;
+    if (!rows.length) return { processed: 0, assigned: 0, busy: false };
     const contextFields = { id: items.id, platform: items.platform, source: items.authorName, title: items.title,
       translatedTitle: items.translatedTitle, excerpt: items.aiSummary, tags: items.topicTags, score: items.informationValueScore,
       reason: items.editorialReason, date: items.publishedAt, eventId: eventItems.eventId, manual: eventItems.manual,
       eventSignal: items.eventSignal, followed: eventReaderStates.followed };
     const recent = await tx.select(contextFields).from(items).innerJoin(eventItems, eq(items.id, eventItems.itemId))
       .leftJoin(eventReaderStates, eq(eventReaderStates.eventId, eventItems.eventId))
-      .where(and(kept, gte(items.publishedAt, new Date(now.getTime() - 14 * 86_400_000))))
+      .where(and(keptDocument, gte(items.publishedAt, new Date(now.getTime() - 14 * 86_400_000))))
       .orderBy(desc(items.publishedAt)).limit(2000);
     const followed = await tx.select(contextFields).from(items).innerJoin(eventItems, eq(items.id, eventItems.itemId))
       .innerJoin(eventReaderStates, eq(eventReaderStates.eventId, eventItems.eventId))
-      .where(and(kept, eq(eventReaderStates.followed, true))).orderBy(asc(items.publishedAt)).limit(2000);
+      .where(and(keptDocument, eq(eventReaderStates.followed, true))).orderBy(asc(items.publishedAt)).limit(2000);
     const context = [...new Map([...recent, ...followed, ...rows].map(row => [row.id, row])).values()];
     const candidates = context.map((row): EventCandidate => ({
       id: row.id, platform: row.platform, source: row.source ?? row.platform,
@@ -124,6 +108,6 @@ export async function refreshEventProjection(now = new Date()): Promise<number> 
       }
       await tx.update(eventItems).set({ sourceRevision: row.sourceRevision, signalFingerprint: row.fingerprint }).where(eq(eventItems.itemId, row.id));
     }
-    return assignments.length;
+    return { processed: rows.length, assigned: assignments.length, busy: false };
   });
 }

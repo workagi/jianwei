@@ -39,6 +39,13 @@ export function modelDailyRequestLimit(): number {
   return value;
 }
 
+export const MODEL_DAILY_BUDGET_EXHAUSTED = "MODEL_DAILY_BUDGET_EXHAUSTED";
+export const modelAttemptsToday = sql`${modelAttempts.startedAt} >= date_trunc('day', now() at time zone 'Asia/Shanghai') at time zone 'Asia/Shanghai'`;
+
+export class ModelBudgetExhausted extends Error {
+  constructor(readonly afterRequest = false) { super(MODEL_DAILY_BUDGET_EXHAUSTED); }
+}
+
 export function modelReceiptKey(provider: string, endpoint: string, body: unknown, account: string): string {
   // Bind cache identity to account without persisting the key or request body.
   return createHash("sha256").update(JSON.stringify([provider, endpoint, body, account])).digest("hex");
@@ -53,8 +60,8 @@ export const databaseModelReceiptStore: ModelReceiptStore = {
       if (receipt?.status === "received" && receipt.response !== null) return { owner: receipt.owner, response: receipt.response };
       if (receipt?.status === "sending" || receipt?.status === "unknown") throw new Error("MODEL_RECEIPT_OUTCOME_UNKNOWN");
       const [count] = await tx.select({ total: sql<number>`count(*)::int` }).from(modelAttempts)
-        .where(sql`${modelAttempts.startedAt} >= date_trunc('day', now() at time zone 'Asia/Shanghai') at time zone 'Asia/Shanghai'`);
-      if (Number(count.total) >= limit) throw new Error("MODEL_DAILY_BUDGET_EXHAUSTED");
+        .where(modelAttemptsToday);
+      if (Number(count.total) >= limit) throw new ModelBudgetExhausted();
       const owner = randomUUID();
       await tx.insert(modelReceipts).values({ key, provider, model, owner, status: "sending" })
         .onConflictDoUpdate({ target: modelReceipts.key, set: { owner, status: "sending", response: null, error: null, updatedAt: new Date() } });
@@ -85,7 +92,7 @@ export function createMemoryModelReceiptStore(): ModelReceiptStore {
       const row = receipts.get(key);
       if (row?.status === "received" && row.response != null) return { owner: row.owner, response: row.response };
       if (row?.status === "sending" || row?.status === "unknown") throw new Error("MODEL_RECEIPT_OUTCOME_UNKNOWN");
-      if (attempts.filter((at) => at === day()).length >= limit) throw new Error("MODEL_DAILY_BUDGET_EXHAUSTED");
+      if (attempts.filter((at) => at === day()).length >= limit) throw new ModelBudgetExhausted();
       const owner = randomUUID();
       receipts.set(key, { owner, status: "sending" });
       attempts.push(day());

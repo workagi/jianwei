@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { decideContentMerge, documentContentHash } from "@/ingestion/content-revisions";
 import { buildFeaturedSelection, groupPersistedEvents, isLikelySameEvent, type ClusterableReaderItem } from "@/lib/content-clustering";
 import { canJoinEventStory, developmentInput } from "@/lib/event-changes";
-import { planEventAssignments } from "@/lib/event-projection";
+import { planEventAssignments } from "@/lib/event-assignment";
 
 function article(id: string, score = 70, minutes = 0): ClusterableReaderItem {
   return { id, source: id, platform: "web_search", eventId: id, title: `Acme Agent 2.0 正式开放 API ${id}`,

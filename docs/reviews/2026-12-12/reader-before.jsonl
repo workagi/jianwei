@@ -1,0 +1,4 @@
+{"mode":"featured","times":[400,416,429,415,421],"medianMs":416,"selects":5,"digest":"69604033d2a9f2f005ae2106862ec787ca0ae23c89bd1ed493f2077e5bd97924"}
+{"mode":"changes","times":[126,144,124,127,130],"medianMs":127,"selects":7,"digest":"db21fb63acc136d944d967be972099bb2f55c1e1aea1932f550bded026e35e00"}
+{"mode":"latest","times":[21,21,20,21,21],"medianMs":21,"selects":10,"digest":"61374fa291587da103efc9136fb951ac7c998d0814bdd2b3b8ea563cb4d07f93"}
+{"mode":"empty-stats","times":[255,263,259,248,261],"medianMs":259,"selects":3}
