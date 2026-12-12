@@ -25,7 +25,7 @@
 - 见微会多看一眼版本号、日期和交易双方，减少把两件事当成一件的情况。
 - 想知道文章为什么还没出现？登录后台，打开「平台连接」，就能看到自动分析和事件归并各自的进度。
 
-本次更新已进入主分支，使用已发布镜像的用户可等下一版镜像。[查看完整更新说明](CHANGELOG.md)
+[查看 v0.4.0 更新内容和升级步骤](docs/releases/v0.4.0.md)
 
 ## 界面预览
 
@@ -158,7 +158,7 @@ cd jianwei
 
 需要公众号时，在 `.env` 设置 `COMPOSE_PROFILES=wechat`；需要榜单/RSS 时设置 `COMPOSE_PROFILES=trendradar`；同时需要则使用 `COMPOSE_PROFILES=wechat,trendradar`，然后再次运行 `./start.sh`。不需要的采集器不会常驻，也不会在新库生成默认热榜监控。升级旧库会保留已有监控；关闭采集器时，先在后台停用对应监控或配置外部服务，再用原 profile 停止对应容器，最后移除 profile。
 
-预构建镜像可以省去本机编译：确认具有拉取权限后，在 `.env` 设置 `JIANWEI_IMAGE_TAG=v0.3.1`，再次运行 `./start.sh`。**截至 v0.3.1 发布，四个 GHCR 包仍为私有，匿名拉取不可用**；没有权限时保持标签为空，按默认路径从源码构建。源码构建启用采集器时仍需拉取对应上游镜像。版本镜像与权限说明见 [版本发布](docs/release-process.md)。
+预构建镜像可以省去本机编译：确认具有拉取权限后，在 `.env` 设置 `JIANWEI_IMAGE_TAG=v0.4.0`，再次运行 `./start.sh`。**截至 v0.3.1 发布，四个 GHCR 包仍为私有，匿名拉取不可用**；没有权限时保持标签为空，按默认路径从源码构建。源码构建启用采集器时仍需拉取对应上游镜像。版本镜像与权限说明见 [版本发布](docs/release-process.md)。
 
 ### 默认凭据
 
@@ -332,11 +332,11 @@ Worker在后台保存事件归属，精选页直接读取已保存的事件。�
 
 ## 已有部署升级
 
-当前发布版本为 [v0.3.1](https://github.com/workagi/jianwei/releases/tag/v0.3.1)。发布新版本不会自动升级正在运行的实例。
+当前发布版本为 [v0.4.0](https://github.com/workagi/jianwei/releases/tag/v0.4.0)。发布新版本不会自动升级正在运行的实例。
 
 1. 保留旧代码、环境配置与原 Compose 项目名，停止旧 Web/Worker 后备份 PostgreSQL、`APP_ENCRYPTION_KEY` 和已启用采集器的数据。不要重新生成加密密钥或删除数据卷。
-2. 从 v0.2.0 升级时，同时阅读 [v0.3.0 升级说明](docs/releases/v0.3.0.md#从-v020-升级)，可直接升级到 v0.3.1，启动时会包含变化阅读迁移；从 v0.3.0 更新到 v0.3.1 没有新增数据库迁移。
-3. 切换到目标版本，并按 [v0.3.1 更新说明](docs/releases/v0.3.1.md#从-v030-更新) 使用原部署参数重建或拉取镜像。保留原有 `COMPOSE_PROFILES`；停用采集器前先处理对应监控。ARM 主机同时核对上面的 WeRSS 仿真条件。
+2. 从 v0.2.0 升级时，同时阅读 [v0.3.0 升级说明](docs/releases/v0.3.0.md#从-v020-升级)，可直接升级到 v0.4.0，启动时会包含变化阅读迁移；从 v0.3.0 更新到 v0.4.0 没有新增数据库迁移。
+3. 切换到目标版本，并按 [v0.4.0 更新说明](docs/releases/v0.4.0.md#升级步骤) 使用原部署参数重建或拉取镜像。保留原有 `COMPOSE_PROFILES`；停用采集器前先处理对应监控。ARM 主机同时核对上面的 WeRSS 仿真条件。
 4. 检查健康状态、后台登录、Worker 心跳和一次真实监控运行，并核对事件关注、已读与公众号订阅是否保留。
 
 完整备份、恢复与服务器升级步骤见 [生产部署说明](docs/production-deploy.md)。
@@ -462,7 +462,7 @@ HTTP 测试配置仅用于临时测试。公网长期部署使用 HTTPS 生产�
 | --- | --- |
 | [项目手册](docs/project-handbook.md) | 产品、架构、数据链路、API、安全、运维与开源准备 |
 | [生产部署](docs/production-deploy.md) | 公网服务器、Caddy、HTTPS、备份与升级 |
-| [v0.3.1 发布说明](docs/releases/v0.3.1.md) | 当前版本、WeRSS 架构修正与更新步骤 |
+| [v0.4.0 发布说明](docs/releases/v0.4.0.md) | 阅读提速、后台进度与升级步骤 |
 | [变化阅读与升级](docs/change-reading.md) | 事件关注、已读语义、原文修订与历史数据库迁移 |
 | [TrendRadar 集成架构](docs/architecture-trendradar.md) | 为什么复用 Sidecar，以及许可证边界 |
 | [ZLZChat 备选通道](docs/zlzchat-integration.md) | 如何连接自建 ZLZChat，以及稳定性和许可证边界 |
@@ -494,7 +494,7 @@ HTTP 测试配置仅用于临时测试。公网长期部署使用 HTTPS 生产�
 
 ## 开源许可与当前状态
 
-当前源码版本：`v0.3.1`，见 [发布说明](docs/releases/v0.3.1.md)。
+当前源码版本：`v0.4.0`，见 [发布说明](docs/releases/v0.4.0.md)。
 
 见微主程序按照 [Apache License 2.0](LICENSE) 提供。Hermes Agent 改编代码、WeRSS、TrendRadar 和 wechat-download-api 等第三方组件的归属与边界见 [第三方声明](THIRD_PARTY_NOTICES.md)。
 
